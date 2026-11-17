@@ -1,0 +1,14 @@
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <!-- Plate — quiet buffer behind the box, also backs the outer stroke on any page bg -->
+  <path d="M256.0,11.0 L468.2,133.5 L468.2,378.5 L256.0,501.0 L43.8,378.5 L43.8,133.5 Z" fill="#082c36" fill-opacity="0.9"/>
+  <g transform="translate(256,256) scale(0.97) translate(-256,-256)">
+  <path d="M256.0,256.0 L468.2,378.5 L256.0,501.0 L43.8,378.5 Z" fill="#12677e"/>
+  <path d="M256.0,256.0 L256.0,11.0 L468.2,133.5 L468.2,378.5 Z" fill="#045468"/>
+  <path d="M256.0,256.0 L256.0,11.0 L43.8,133.5 L43.8,378.5 Z" fill="#045468"/>
+  <path d="M43.8,133.5 L256.0,11.0 L468.2,133.5" fill="none" stroke="rgba(255,255,255,0.90)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43.8,133.5 L43.8,378.5" fill="none" stroke="rgba(255,255,255,0.90)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M468.2,133.5 L468.2,378.5" fill="none" stroke="rgba(255,255,255,0.90)" stroke-width="3" stroke-linecap="round"/>
+  <path d="M43.8,378.5 L256.0,501.0 L468.2,378.5" fill="none" stroke="rgba(255,255,255,0.90)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M287.7 360.4L224.3 360.4L169 151.6L218.9 151.6L243.4 257.8L255.7 317.9L258.1 317.9L270.7 257.8L295.5 151.6L343 151.6" fill="#ffffff"/>
+  </g>
+</svg>
