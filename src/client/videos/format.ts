@@ -17,3 +17,17 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
 });
 
 export const formatDateTime = (epochMillis: number): string => dateTimeFormat.format(epochMillis);
+
+// Folder names as labels: `movies` → `Movies`, `tv` → `TV`.
+export const formatLibrary = (library: string): string => {
+  if (library.length <= 2) {
+    return library.toUpperCase();
+  }
+  return library.charAt(0).toUpperCase() + library.slice(1);
+};
+
+// The folders between the library and the file, e.g. `Show Name/Season 1`; empty if none.
+export const formatSubfolder = (relativePath: string): string => {
+  const parts = relativePath.split('/');
+  return parts.slice(1, -1).join(' / ');
+};

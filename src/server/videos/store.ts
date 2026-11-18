@@ -1,25 +1,53 @@
 import { EventEmitter } from 'node:events';
 
-import type { Video } from '../../shared/video';
+import type { LibrarySnapshot, Video } from '../../shared/video';
 
 interface StoreEvents {
-  change: [videos: Video[]];
+  change: [snapshot: LibrarySnapshot];
 }
 
 // In-memory source of truth for every video the server knows about. Anything that mutates it
-// (the folder watcher, the converter) goes through here, and every change is broadcast as a full
-// snapshot — the list stays small, and snapshots make client reconnects trivially correct.
+// (the folder watcher now, the converter later) goes through here, and every change is broadcast
+// as a full snapshot, which keeps client reconnects trivially correct.
 export class VideoStore {
   readonly events = new EventEmitter<StoreEvents>();
   readonly #videos = new Map<string, Video>();
+  #available = false;
+  #batchDepth = 0;
+  #dirty = false;
 
-  list(): Video[] {
-    return [...this.#videos.values()];
+  readonly mediaDir: string;
+
+  constructor(mediaDir: string) {
+    this.mediaDir = mediaDir;
+  }
+
+  snapshot(): LibrarySnapshot {
+    return {
+      mediaDir: this.mediaDir,
+      available: this.#available,
+      videos: [...this.#videos.values()]
+    };
+  }
+
+  get(id: string): Video | undefined {
+    return this.#videos.get(id);
+  }
+
+  ids(): string[] {
+    return [...this.#videos.keys()];
+  }
+
+  setAvailable(available: boolean) {
+    if (this.#available !== available) {
+      this.#available = available;
+      this.#changed();
+    }
   }
 
   upsert(video: Video) {
     this.#videos.set(video.id, video);
-    this.#emit();
+    this.#changed();
   }
 
   update(id: string, patch: Partial<Omit<Video, 'id'>>) {
@@ -28,52 +56,38 @@ export class VideoStore {
       return;
     }
     this.#videos.set(id, { ...existing, ...patch });
-    this.#emit();
+    this.#changed();
   }
 
   remove(id: string) {
     if (this.#videos.delete(id)) {
-      this.#emit();
+      this.#changed();
     }
   }
 
+  // Groups several mutations into a single broadcast, e.g. one scan finding many files.
+  batch(mutate: () => void) {
+    this.#batchDepth++;
+    try {
+      mutate();
+    } finally {
+      this.#batchDepth--;
+      if (this.#batchDepth === 0 && this.#dirty) {
+        this.#emit();
+      }
+    }
+  }
+
+  #changed() {
+    if (this.#batchDepth > 0) {
+      this.#dirty = true;
+      return;
+    }
+    this.#emit();
+  }
+
   #emit() {
-    this.events.emit('change', this.list());
+    this.#dirty = false;
+    this.events.emit('change', this.snapshot());
   }
-}
-
-export const videoStore = new VideoStore();
-
-// Phase 1 placeholder rows so the table has something to render. Replaced by the downloads-folder
-// watcher in phase 2.
-const now = Date.now();
-const MOCK_VIDEOS: Video[] = [
-  {
-    id: 'mock-1',
-    name: 'Big.Buck.Bunny.2008.1080p.mkv',
-    sizeBytes: 2_684_354_560,
-    addedAt: now - 60 * 60_000,
-    status: 'done',
-    progress: 100
-  },
-  {
-    id: 'mock-2',
-    name: 'Sintel.2010.1080p.mkv',
-    sizeBytes: 1_288_490_189,
-    addedAt: now - 20 * 60_000,
-    status: 'converting',
-    progress: 42
-  },
-  {
-    id: 'mock-3',
-    name: 'Tears.of.Steel.2012.2160p.mkv',
-    sizeBytes: 6_442_450_944,
-    addedAt: now - 5 * 60_000,
-    status: 'queued',
-    progress: 0
-  }
-];
-
-for (const video of MOCK_VIDEOS) {
-  videoStore.upsert(video);
 }

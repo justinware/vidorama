@@ -1,4 +1,4 @@
-import { Badge, Callout, Flex, Progress, Spinner, Table, Text } from '@radix-ui/themes';
+import { Badge, Callout, Code, Flex, Spinner, Table, Text } from '@radix-ui/themes';
 import {
   createColumnHelper,
   createSortedRowModel,
@@ -7,10 +7,10 @@ import {
   tableFeatures,
   useTable
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, FolderX, TriangleAlert } from 'lucide-react';
 
-import type { Video, VideoStatus } from '../../shared/video';
-import { formatBytes, formatDateTime } from './format';
+import type { Video } from '../../shared/video';
+import { formatBytes, formatDateTime, formatLibrary, formatSubfolder } from './format';
 import type { VideosState } from './useVideos';
 
 // Features and columns live at module scope so they stay referentially stable across renders.
@@ -20,44 +20,37 @@ const features = tableFeatures({
   sortFns: { alphanumeric: sortFn_alphanumeric }
 });
 
-const STATUS_BADGES: Record<VideoStatus, { label: string; color: 'gray' | 'blue' | 'green' | 'red' }> =
-  {
-    queued: { label: 'Queued', color: 'gray' },
-    converting: { label: 'Converting', color: 'blue' },
-    done: { label: 'Ready', color: 'green' },
-    error: { label: 'Failed', color: 'red' }
-  };
-
-const StatusCell = ({ video }: { video: Video }) => {
-  const badge = STATUS_BADGES[video.status];
-  if (video.status === 'converting') {
-    return (
-      <Flex align="center" gap="3">
-        <Progress value={video.progress} size="2" style={{ minWidth: 120 }} />
-        <Text size="1" color="gray" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          {Math.round(video.progress)}%
-        </Text>
-      </Flex>
-    );
-  }
-  return (
-    <Badge color={badge.color} title={video.error}>
-      {badge.label}
-    </Badge>
-  );
-};
-
 const helper = createColumnHelper<typeof features, Video>();
 
 const columns = helper.columns([
   helper.accessor('name', {
     header: 'Name',
     sortFn: 'alphanumeric',
-    cell: (info) => (
-      <Text weight="medium" style={{ wordBreak: 'break-all' }}>
-        {info.getValue()}
-      </Text>
-    )
+    cell: (info) => {
+      const subfolder = formatSubfolder(info.row.original.relativePath);
+      return (
+        <Flex direction="column" gap="1">
+          <Text weight="medium" style={{ wordBreak: 'break-all' }}>
+            {info.getValue()}
+          </Text>
+          {subfolder && (
+            <Text size="1" color="gray" style={{ wordBreak: 'break-all' }}>
+              {subfolder}
+            </Text>
+          )}
+        </Flex>
+      );
+    }
+  }),
+  helper.accessor('library', {
+    header: 'Library',
+    sortFn: 'alphanumeric',
+    cell: (info) =>
+      info.getValue() ? (
+        <Badge color="gray" variant="soft">
+          {formatLibrary(info.getValue())}
+        </Badge>
+      ) : null
   }),
   helper.accessor('sizeBytes', {
     header: 'Size',
@@ -72,11 +65,6 @@ const columns = helper.columns([
         {formatDateTime(info.getValue())}
       </Text>
     )
-  }),
-  helper.accessor('status', {
-    header: 'Status',
-    enableSorting: false,
-    cell: (info) => <StatusCell video={info.row.original} />
   })
 ]);
 
@@ -90,7 +78,22 @@ const SortIcon = ({ direction }: { direction: false | 'asc' | 'desc' }) => {
   return null;
 };
 
-export const VideoTable = ({ videos, loading, error }: VideosState) => {
+const EmptyMessage = ({ loading, available }: Pick<VideosState, 'loading' | 'available'>) => {
+  if (loading) {
+    return (
+      <>
+        <Spinner />
+        <Text color="gray">Connecting…</Text>
+      </>
+    );
+  }
+  if (!available) {
+    return <Text color="gray">Nothing to show until the media folder is available.</Text>;
+  }
+  return <Text color="gray">No videos yet — new downloads will appear here.</Text>;
+};
+
+export const VideoTable = ({ videos, loading, error, mediaDir, available }: VideosState) => {
   const table = useTable({
     features,
     columns,
@@ -100,7 +103,6 @@ export const VideoTable = ({ videos, loading, error }: VideosState) => {
   });
 
   const rows = table.getRowModel().rows;
-  const columnCount = columns.length;
 
   return (
     <Flex direction="column" gap="3" p="4">
@@ -113,29 +115,38 @@ export const VideoTable = ({ videos, loading, error }: VideosState) => {
         </Callout.Root>
       )}
 
+      {!error && mediaDir && !available && (
+        <Callout.Root color="amber">
+          <Callout.Icon>
+            <FolderX size={16} />
+          </Callout.Icon>
+          <Callout.Text>
+            Media folder not found or not readable: <Code>{mediaDir}</Code>. Check{' '}
+            <Code>MEDIA_DIR</Code> in <Code>.env.local</Code>; it's rechecked periodically.
+          </Callout.Text>
+        </Callout.Root>
+      )}
+
       <Table.Root variant="surface">
         <Table.Header>
           {table.getHeaderGroups().map((group) => (
             <Table.Row key={group.id}>
               {group.headers.map((header) => {
                 const sortable = header.column.getCanSort();
+                const sorted = header.column.getIsSorted();
                 return (
                   <Table.ColumnHeaderCell
                     key={header.id}
                     onClick={sortable ? header.column.getToggleSortingHandler() : undefined}
                     style={sortable ? { cursor: 'pointer', userSelect: 'none' } : undefined}
                     aria-sort={
-                      header.column.getIsSorted() === 'asc'
-                        ? 'ascending'
-                        : header.column.getIsSorted() === 'desc'
-                          ? 'descending'
-                          : undefined
+                      sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
                     }
                   >
                     {!header.isPlaceholder && (
                       <Flex align="center" gap="1">
                         <table.FlexRender header={header} />
-                        <SortIcon direction={header.column.getIsSorted()} />
+                        <SortIcon direction={sorted} />
                       </Flex>
                     )}
                   </Table.ColumnHeaderCell>
@@ -158,16 +169,9 @@ export const VideoTable = ({ videos, loading, error }: VideosState) => {
 
           {rows.length === 0 && (
             <Table.Row>
-              <Table.Cell colSpan={columnCount}>
+              <Table.Cell colSpan={columns.length}>
                 <Flex justify="center" align="center" gap="2" py="5">
-                  {loading ? (
-                    <>
-                      <Spinner />
-                      <Text color="gray">Connecting…</Text>
-                    </>
-                  ) : (
-                    <Text color="gray">No videos yet — new downloads will appear here.</Text>
-                  )}
+                  <EmptyMessage loading={loading} available={available} />
                 </Flex>
               </Table.Cell>
             </Table.Row>

@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "compile": "tsc --noEmit -p tsconfig.json",
-    "favicons": "generate-favicons --letter=V cyan"
+    "favicons": "generate-favicons --letter=V cyan",
+    "fake-download": "bun scripts/fake-download.ts"
   },
   "dependencies": {
     "@radix-ui/themes": "^3.3.0",

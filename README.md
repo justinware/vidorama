@@ -13,12 +13,26 @@ A [Ware Square](https://www.npmjs.com/package/@ware-square/shell) app: a Vite + 
 | `bun run build`    | Production build into `dist/`                  |
 | `bun run preview`  | Serve the production build locally             |
 | `bun run compile`  | TypeScript type check                          |
+| `bun run fake-download [library] [name] [--mb=200] [--seconds=15]` | Simulate a download slowly landing in the local test library |
 | `bun run favicons` | Regenerate `public/` favicons from the brand mark |
+
+## Configuration
+
+The server reads `.env` (committed defaults) and then `.env.local` (git-ignored, per machine); Vite reads the same files for the proxy port.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `MEDIA_DIR` | `/home/dockeruser/docker/data/media` | Media library root. Every video beneath it is listed; the first folder level (`movies/`, `tv/`) is the Library column. The server needs read access, so run it as the user owning the media. |
+| `PORT` | `3001` | Bun server port |
+| `SCAN_INTERVAL_SECONDS` | `60` | Full rescan cadence, a safety net for missed watch events |
+| `STABLE_SECONDS` | `10` | A new file shows once it hasn't been modified for this long, so half-copied files stay hidden |
+
+To try it on a dev machine: `cp .env.local.example .env.local` (points `MEDIA_DIR` at the git-ignored `./dev-media`), `bun run dev`, then `bun run fake-download` in another terminal.
 
 ## Where things live
 
 - `src/shared/` — types shared by client and server (the `Video` model).
-- `src/server/` — Bun HTTP server (`index.ts`), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), and `videos/` (in-memory `VideoStore` + its router).
+- `src/server/` — Bun HTTP server (`index.ts`), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
 - `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), and `videos/` (`useVideos` subscription hook + TanStack Table v9 `VideoTable`).
 - `index.html` / `public/site.webmanifest` — page title, meta description and icons.
 

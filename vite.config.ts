@@ -1,14 +1,16 @@
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
-// Port the Bun tRPC server listens on in dev (see src/server/index.ts).
-const SERVER_PORT = Number(process.env.PORT ?? 3001);
+export default defineConfig(({ mode }) => {
+  // Same .env / .env.local files the Bun server reads, so the proxy always targets its port.
+  const { PORT = '3001' } = loadEnv(mode, process.cwd(), '');
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    proxy: {
-      '/trpc': `http://localhost:${SERVER_PORT}`
+  return {
+    plugins: [react()],
+    server: {
+      proxy: {
+        '/trpc': `http://localhost:${PORT}`
+      }
     }
-  }
+  };
 });

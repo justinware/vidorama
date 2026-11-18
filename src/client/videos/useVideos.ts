@@ -10,18 +10,24 @@ export interface VideosState {
   videos: Video[];
   // True until the first snapshot arrives.
   loading: boolean;
+  // Lost (or never made) the connection to the server.
   error: string | null;
+  // Media folder the server watches, and whether it's currently there. Null until connected.
+  mediaDir: string | null;
+  available: boolean;
 }
 
-// Live view of the server's video list. The subscription delivers a full snapshot on connect and
+// Live view of the server's library. The subscription delivers a full snapshot on connect and
 // after every change, and httpSubscriptionLink reconnects on its own if the stream drops.
 export const useVideos = (): VideosState => {
   const trpc = useTRPC();
-  const subscription = useSubscription(trpc.videos.onChange.subscriptionOptions());
+  const { data, status, error } = useSubscription(trpc.videos.onChange.subscriptionOptions());
 
   return {
-    videos: subscription.data ?? NO_VIDEOS,
-    loading: subscription.data === undefined && subscription.status !== 'error',
-    error: subscription.error?.message ?? null
+    videos: data?.videos ?? NO_VIDEOS,
+    loading: data === undefined && status !== 'error',
+    error: error?.message ?? null,
+    mediaDir: data?.mediaDir ?? null,
+    available: data?.available ?? false
   };
 };
