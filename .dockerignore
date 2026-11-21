@@ -1,0 +1,13 @@
+# Only what the Dockerfile copies matters; keep the build context small and free of local files.
+.git
+.github
+node_modules
+dist
+converted
+dev-media
+scripts
+.env
+.env.local
+.env.local.example
+*.md
+.DS_Store

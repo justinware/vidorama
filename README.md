@@ -58,6 +58,19 @@ A Ready output has a download button linking to `/download/<video id>/<profile>`
 
 For everything else: `bun run build && bun run start`. The Bun server then hosts the whole app on :3001, on all network interfaces, so an iPad on the same network can open `http://<machine name>.local:3001` and download straight into Files. (On a Mac, allow the incoming connection if the firewall asks.)
 
+## Docker
+
+`Dockerfile` builds one image: Bun, Debian's ffmpeg (with libx264 and libass, so forced text subtitles do get burned in), the server, and the built client. The container listens on 3001 and expects:
+
+| Mount | Access | Meaning |
+| --- | --- | --- |
+| `/data/media` | read-only | The media library (`movies/`, `tv/`) |
+| `/data/converted` | read-write | Converted MP4s |
+
+Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init` so ffmpeg processes are reaped. Any setting from the Configuration table can be overridden with `-e`, e.g. `-e X264_PRESET=fast`.
+
+**Publishing:** `.github/workflows/docker.yml` type-checks, builds and pushes `ghcr.io/justinware/vidorama:latest` (and `:sha-<commit>`) on every push to `main`. The media server's setup scripts (`vidorama.sh` in the media-config repo) pull `:latest` and publish it on port 8085. The image is private, so the server needs a one-time `docker login ghcr.io` with a GitHub token that has `read:packages`.
+
 ## Where things live
 
 - `src/shared/` — types shared by client and server (the `Video` model).
