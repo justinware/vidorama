@@ -9,10 +9,11 @@ import {
   Tooltip
 } from '@radix-ui/themes';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowRightLeft, RotateCcw, TriangleAlert, X } from 'lucide-react';
+import { ArrowRightLeft, Download, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { PROFILES, type ProfileId } from '../../shared/profiles';
+import { downloadUrl } from '../../shared/routes';
 import type { Video } from '../../shared/video';
 import { useTRPC } from '../trpc';
 import { formatBytes, formatEta } from './format';
@@ -56,6 +57,18 @@ const ActionButton = ({ label, icon, ...props }: ActionButtonProps) => (
   <Tooltip content={label}>
     <IconButton size="2" variant="ghost" aria-label={label} {...props}>
       {icon}
+    </IconButton>
+  </Tooltip>
+);
+
+// A plain link styled as an icon button, so the browser handles the download itself (progress,
+// resuming, "Save to Files" on an iPad) and right-click "Download Linked File" works too.
+const DownloadLink = ({ href, label }: { href: string; label: string }) => (
+  <Tooltip content={label}>
+    <IconButton asChild size="2" variant="ghost">
+      <a href={href} download aria-label={label}>
+        <Download size={ICON_SIZE} />
+      </a>
     </IconButton>
   </Tooltip>
 );
@@ -145,6 +158,10 @@ export const OutputCell = ({ video, profile }: OutputCellProps) => {
           <Text size="1" color="gray" style={{ whiteSpace: 'nowrap' }}>
             {formatBytes(output.sizeBytes)}
           </Text>
+          <DownloadLink
+            href={downloadUrl(video.id, profile)}
+            label={`Download for ${label} (${formatBytes(output.sizeBytes)})`}
+          />
           {output.warning && (
             <Tooltip content={output.warning}>
               <TriangleAlert size={ICON_SIZE} color="var(--amber-9)" aria-label={output.warning} />

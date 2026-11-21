@@ -50,6 +50,8 @@ export const config = {
   mediaDir: readDir('MEDIA_DIR'),
   // Where converted MP4s are written, one subfolder per profile.
   outputDir: readDir('OUTPUT_DIR'),
+  // The built client (`vite build` output) the server hosts in production.
+  staticDir: resolve(process.env.STATIC_DIR || './dist'),
   // Full rescan cadence: a safety net for missed watch events (network shares, Docker mounts).
   scanIntervalMs: readNumber('SCAN_INTERVAL_SECONDS', 60) * 1000,
   // A file counts as fully arrived once it hasn't been modified for this long.

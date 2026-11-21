@@ -14,3 +14,6 @@ export const PROFILES: Record<ProfileId, ProfileInfo> = {
   kids: { label: 'Kids', summary: '720p · older iPads' },
   ours: { label: 'Ours', summary: '1080p · iPad 11th Gen' }
 };
+
+export const isProfileId = (value: string): value is ProfileId =>
+  (PROFILE_IDS as readonly string[]).includes(value);

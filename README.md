@@ -11,6 +11,7 @@ A [Ware Square](https://www.npmjs.com/package/@ware-square/shell) app: a Vite + 
 | `bun run dev`      | Start the Vite client (:5173) and Bun server (:3001) together |
 | `bun run dev:client` / `dev:server` | Start either one on its own |
 | `bun run build`    | Production build into `dist/`                  |
+| `bun run start`    | Run the Bun server on its own, hosting the built app, API and downloads on one port (:3001) |
 | `bun run preview`  | Serve the production build locally             |
 | `bun run compile`  | TypeScript type check                          |
 | `bun run fake-download [library] [name] [--mb=200] [--seconds=15]` | Simulate a download slowly landing in the local test library |
@@ -29,6 +30,7 @@ The server reads `.env` (committed defaults) and then `.env.local` (git-ignored,
 | `OUTPUT_DIR` | `./converted` | Where converted MP4s go: `<OUTPUT_DIR>/<profile>/<same path as the source>.mp4`. Needs write access. |
 | `MAX_CONCURRENT_CONVERSIONS` | `1` | ffmpeg processes at once; each already uses every core |
 | `X264_PRESET` | `medium` | x264 speed/size trade-off, `ultrafast` … `veryslow` |
+| `STATIC_DIR` | `./dist` | Built client that `bun run start` serves |
 | `STABLE_SECONDS` | `10` | A new file shows once it hasn't been modified for this long, so half-copied files stay hidden |
 
 To try it on a dev machine: `cp .env.local.example .env.local` (points `MEDIA_DIR` at the git-ignored `./dev-media`), `bun run dev`, then `bun run fake-download` in another terminal.
@@ -46,10 +48,20 @@ Sources are never upscaled. The main audio track is the default one (else Englis
 
 Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and deleting one by hand resets that row. Queued and failed states are in memory only. Files are written as `.partial` and renamed when complete; leftovers are removed at startup. Encoder settings live in `src/server/convert/profiles.ts`.
 
+## Downloads
+
+A Ready output has a download button linking to `/download/<video id>/<profile>`. The server looks the file up by id (the URL never carries a file path), sends it as an attachment named after the source (`Some.Film.2024.mp4`), and supports range requests, so an interrupted download can resume.
+
+## Running it for real (and testing from an iPad)
+
+`bun run dev` is for development: Vite serves the client on :5173 and proxies `/trpc` and `/download` to the Bun server. Vite only listens on localhost.
+
+For everything else: `bun run build && bun run start`. The Bun server then hosts the whole app on :3001, on all network interfaces, so an iPad on the same network can open `http://<machine name>.local:3001` and download straight into Files. (On a Mac, allow the incoming connection if the firewall asks.)
+
 ## Where things live
 
 - `src/shared/` — types shared by client and server (the `Video` model).
-- `src/server/` — Bun HTTP server (`index.ts`), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the queue), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
+- `src/server/` — Bun HTTP server (`index.ts`: tRPC, download and static routes; `http/` holds the download and static handlers), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the queue), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
 - `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), and `videos/` (`useVideos` / `useConversionProgress` subscription hooks, the TanStack Table v9 `VideoTable`, and `OutputCell` for each profile column).
 - `index.html` / `public/site.webmanifest` — page title, meta description and icons.
 
