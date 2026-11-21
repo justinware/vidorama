@@ -14,6 +14,7 @@ A [Ware Square](https://www.npmjs.com/package/@ware-square/shell) app: a Vite + 
 | `bun run preview`  | Serve the production build locally             |
 | `bun run compile`  | TypeScript type check                          |
 | `bun run fake-download [library] [name] [--mb=200] [--seconds=15]` | Simulate a download slowly landing in the local test library |
+| `bun run sample-video [library] [name] [--seconds=60] [--size=1920x1080] [--subs] [--surround]` | Generate a real, playable test MKV in the local test library (needs ffmpeg) |
 | `bun run favicons` | Regenerate `public/` favicons from the brand mark |
 
 ## Configuration
@@ -25,15 +26,31 @@ The server reads `.env` (committed defaults) and then `.env.local` (git-ignored,
 | `MEDIA_DIR` | `/home/dockeruser/docker/data/media` | Media library root. Every video beneath it is listed; the first folder level (`movies/`, `tv/`) is the Library column. The server needs read access, so run it as the user owning the media. |
 | `PORT` | `3001` | Bun server port |
 | `SCAN_INTERVAL_SECONDS` | `60` | Full rescan cadence, a safety net for missed watch events |
+| `OUTPUT_DIR` | `./converted` | Where converted MP4s go: `<OUTPUT_DIR>/<profile>/<same path as the source>.mp4`. Needs write access. |
+| `MAX_CONCURRENT_CONVERSIONS` | `1` | ffmpeg processes at once; each already uses every core |
+| `X264_PRESET` | `medium` | x264 speed/size trade-off, `ultrafast` … `veryslow` |
 | `STABLE_SECONDS` | `10` | A new file shows once it hasn't been modified for this long, so half-copied files stay hidden |
 
 To try it on a dev machine: `cp .env.local.example .env.local` (points `MEDIA_DIR` at the git-ignored `./dev-media`), `bun run dev`, then `bun run fake-download` in another terminal.
 
+## Conversion
+
+Nothing converts automatically: each row has a column per output profile (Kids, Ours) with a **Convert** button. Requests queue first-in first-out, `MAX_CONCURRENT_CONVERSIONS` at a time, and ffmpeg runs under `nice` so the server stays responsive. Running conversions can be stopped, queued ones removed, and failed ones retried.
+
+| Profile | Video | Audio | For |
+| --- | --- | --- | --- |
+| Kids | H.264 High, up to 720p, CRF 23, max 2.5 Mbps | AAC stereo 128k | iPad Air 2, iPad 6th Gen |
+| Ours | H.264 High, up to 1080p, CRF 21, max 6 Mbps | AAC stereo 160k | iPad 11th Gen |
+
+Sources are never upscaled. The main audio track is the default one (else English, else the first, skipping commentary). A **forced** subtitle track, if present, is burned into the picture. Picture-based subtitles (PGS/DVD) work with any ffmpeg; text ones (SRT/ASS) need ffmpeg built with libass (the `subtitles` filter). Homebrew's ffmpeg lacks it, so on a Mac those convert without subtitles and the row shows a warning. The server logs what it found at startup.
+
+Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and deleting one by hand resets that row. Queued and failed states are in memory only. Files are written as `.partial` and renamed when complete; leftovers are removed at startup. Encoder settings live in `src/server/convert/profiles.ts`.
+
 ## Where things live
 
 - `src/shared/` — types shared by client and server (the `Video` model).
-- `src/server/` — Bun HTTP server (`index.ts`), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
-- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), and `videos/` (`useVideos` subscription hook + TanStack Table v9 `VideoTable`).
+- `src/server/` — Bun HTTP server (`index.ts`), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the queue), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
+- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), and `videos/` (`useVideos` / `useConversionProgress` subscription hooks, the TanStack Table v9 `VideoTable`, and `OutputCell` for each profile column).
 - `index.html` / `public/site.webmanifest` — page title, meta description and icons.
 
 In dev, Vite proxies `/trpc` to the Bun server, so the client always uses a relative URL.

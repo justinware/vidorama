@@ -1,6 +1,8 @@
 import { type FSWatcher, watch } from 'node:fs';
 
-import type { Video } from '../../shared/video';
+import { PROFILE_IDS, type ProfileId } from '../../shared/profiles';
+import type { OutputState, Video } from '../../shared/video';
+import { findExistingOutputs } from '../convert/outputs';
 import { type FileInfo, isReadableDirectory, scanVideoFiles } from './scan';
 import type { VideoStore } from './store';
 
@@ -9,6 +11,7 @@ const EVENT_DEBOUNCE_MS = 1_000;
 
 export interface WatcherOptions {
   mediaDir: string;
+  outputDir: string;
   scanIntervalMs: number;
   stableMs: number;
 }
@@ -20,13 +23,16 @@ const libraryOf = (relativePath: string): string => {
   return slash === -1 ? '' : relativePath.slice(0, slash);
 };
 
-const toVideo = (file: FileInfo): Video => ({
+type Outputs = Partial<Record<ProfileId, OutputState>>;
+
+const toVideo = (file: FileInfo, outputs: Outputs): Video => ({
   id: videoIdFor(file.relativePath),
   name: file.name,
   relativePath: file.relativePath,
   library: libraryOf(file.relativePath),
   sizeBytes: file.sizeBytes,
-  addedAt: Math.round(file.ctimeMs)
+  addedAt: Math.round(file.ctimeMs),
+  outputs
 });
 
 // Keeps the store in sync with the media folder.
@@ -130,13 +136,17 @@ export class MediaWatcher {
     this.#wasAvailable = true;
     this.#ensureFsWatcher();
     const files = await scanVideoFiles(mediaDir);
+    const outputsOnDisk = await Promise.all(
+      files.map((file) => findExistingOutputs(this.#options.outputDir, file.relativePath))
+    );
     const now = Date.now();
     const present = new Set<string>();
 
     this.#store.batch(() => {
       this.#store.setAvailable(true);
 
-      for (const file of files) {
+      files.forEach((file, index) => {
+        const onDisk = outputsOnDisk[index]!;
         const id = videoIdFor(file.relativePath);
         present.add(id);
 
@@ -146,7 +156,8 @@ export class MediaWatcher {
           if (known.sizeBytes !== file.sizeBytes) {
             this.#store.update(id, { sizeBytes: file.sizeBytes });
           }
-          continue;
+          this.#reconcileOutputs(known, onDisk);
+          return;
         }
 
         const lastSize = this.#pending.get(file.relativePath);
@@ -154,11 +165,11 @@ export class MediaWatcher {
         const sizeSettled = lastSize === undefined || lastSize === file.sizeBytes;
         if (quiet && sizeSettled) {
           this.#pending.delete(file.relativePath);
-          this.#store.upsert(toVideo(file));
+          this.#store.upsert(toVideo(file, onDisk));
         } else {
           this.#pending.set(file.relativePath, file.sizeBytes);
         }
-      }
+      });
 
       for (const id of this.#store.ids()) {
         if (!present.has(id)) {
@@ -181,6 +192,26 @@ export class MediaWatcher {
         this.#recheck = null;
         this.#scan();
       }, stableMs);
+    }
+  }
+
+  // Syncs finished outputs with the output folder: picks up files converted before a restart, and
+  // forgets ones deleted by hand. Queued, running and failed states belong to the queue.
+  #reconcileOutputs(video: Video, onDisk: Outputs) {
+    for (const profile of PROFILE_IDS) {
+      const current = video.outputs[profile];
+      const disk = onDisk[profile];
+      if (!current && disk) {
+        this.#store.setOutput(video.id, profile, disk);
+      } else if (current?.status === 'done' && !disk) {
+        this.#store.setOutput(video.id, profile, null);
+      } else if (
+        current?.status === 'done' &&
+        disk?.status === 'done' &&
+        current.sizeBytes !== disk.sizeBytes
+      ) {
+        this.#store.setOutput(video.id, profile, { ...current, sizeBytes: disk.sizeBytes });
+      }
     }
   }
 

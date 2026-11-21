@@ -1,8 +1,9 @@
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 
 import { config } from './config';
+import { detectFfmpeg } from './convert/ffmpeg';
 import { appRouter } from './router';
-import { mediaWatcher } from './videos';
+import { conversionQueue, mediaWatcher } from './videos';
 
 const TRPC_ENDPOINT = '/trpc';
 
@@ -18,6 +19,10 @@ const server = Bun.serve({
         req: request,
         router: appRouter,
         onError({ path, error }) {
+          // Bad input from the client is answered with a 4xx; only log what went wrong here.
+          if (error.code !== 'INTERNAL_SERVER_ERROR') {
+            return;
+          }
           console.error(`tRPC error on ${path ?? '<no path>'}:`, error);
         }
       });
@@ -28,6 +33,20 @@ const server = Bun.serve({
 
 console.log(`Vidorama server listening on ${server.url}`);
 console.log(`Watching media folder ${config.mediaDir}`);
+console.log(`Converting into ${config.outputDir}`);
+
+const ffmpeg = await detectFfmpeg();
+if (!ffmpeg.version) {
+  console.warn('ffmpeg/ffprobe not found on the PATH: conversions are disabled');
+} else {
+  console.log(
+    `ffmpeg ${ffmpeg.version} (preset ${config.x264Preset}, ${config.maxConcurrentConversions} at a time)`
+  );
+  if (!ffmpeg.canBurnTextSubtitles) {
+    console.warn('This ffmpeg has no libass: forced text subtitles will not be burned in');
+  }
+}
+await conversionQueue.start(ffmpeg);
 await mediaWatcher.start();
 
 const shutdown = () => {

@@ -31,3 +31,15 @@ export const formatSubfolder = (relativePath: string): string => {
   const parts = relativePath.split('/');
   return parts.slice(1, -1).join(' / ');
 };
+
+// Time remaining, rounded to what's useful at a glance: `1h 05m`, `12m`, `<1m`.
+export const formatEta = (seconds: number): string => {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) {
+    return '<1m';
+  }
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+};

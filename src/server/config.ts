@@ -15,20 +15,46 @@ const readNumber = (name: string, fallback: number): number => {
   return value;
 };
 
-const readMediaDir = (): string => {
-  const raw = process.env.MEDIA_DIR;
+const readDir = (name: string): string => {
+  const raw = process.env[name];
   if (!raw) {
-    throw new Error('MEDIA_DIR is not set — add it to .env or .env.local');
+    throw new Error(`${name} is not set — add it to .env or .env.local`);
   }
   return resolve(raw);
+};
+
+// x264 presets, fastest (biggest files) to slowest (smallest).
+const X264_PRESETS = [
+  'ultrafast',
+  'superfast',
+  'veryfast',
+  'faster',
+  'fast',
+  'medium',
+  'slow',
+  'slower',
+  'veryslow'
+];
+
+const readPreset = (): string => {
+  const preset = process.env.X264_PRESET || 'medium';
+  if (!X264_PRESETS.includes(preset)) {
+    throw new Error(`X264_PRESET must be one of ${X264_PRESETS.join(', ')}, got "${preset}"`);
+  }
+  return preset;
 };
 
 export const config = {
   port: readNumber('PORT', 3001),
   // Root of the media library; every video file beneath it is listed.
-  mediaDir: readMediaDir(),
+  mediaDir: readDir('MEDIA_DIR'),
+  // Where converted MP4s are written, one subfolder per profile.
+  outputDir: readDir('OUTPUT_DIR'),
   // Full rescan cadence: a safety net for missed watch events (network shares, Docker mounts).
   scanIntervalMs: readNumber('SCAN_INTERVAL_SECONDS', 60) * 1000,
   // A file counts as fully arrived once it hasn't been modified for this long.
-  stableMs: readNumber('STABLE_SECONDS', 10) * 1000
+  stableMs: readNumber('STABLE_SECONDS', 10) * 1000,
+  // ffmpeg processes allowed at once. Each already uses every CPU core, so 1 is usually right.
+  maxConcurrentConversions: readNumber('MAX_CONCURRENT_CONVERSIONS', 1),
+  x264Preset: readPreset()
 } as const;
