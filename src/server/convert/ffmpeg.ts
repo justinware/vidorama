@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 
 import type { ProfileId } from '../../shared/profiles';
-import { ENCODER_PROFILES } from './profiles';
+import { type EncoderProfile, ENCODER_PROFILES } from './profiles';
 import { type ProbeResult, probeVideo } from './probe';
 
 export interface FfmpegCapabilities {
@@ -12,6 +12,15 @@ export interface FfmpegCapabilities {
   // The libass-backed `subtitles` filter, needed to burn in text subtitles.
   canBurnTextSubtitles: boolean;
 }
+
+// How the video is encoded. Everything before the encoder (decoding, scaling, subtitle burn-in)
+// runs in software either way; with VA-API only the final, most expensive step moves to the GPU.
+export type VideoEncoder = { kind: 'x264'; preset: string } | { kind: 'vaapi'; device: string };
+
+export const describeEncoder = (encoder: VideoEncoder): string =>
+  encoder.kind === 'x264'
+    ? `x264 (software, preset ${encoder.preset})`
+    : `VA-API (GPU, ${encoder.device})`;
 
 const runForText = async (command: string[]): Promise<string | null> => {
   try {
@@ -38,12 +47,92 @@ export const detectFfmpeg = async (): Promise<FfmpegCapabilities> => {
   };
 };
 
+// Options that go before the input: VA-API needs its device opened up front.
+const globalArgs = (encoder: VideoEncoder): string[] =>
+  encoder.kind === 'vaapi' ? ['-vaapi_device', encoder.device] : [];
+
+// The last filter step, which hands frames to the encoder in the form it wants: 8-bit 4:2:0 in
+// memory for x264 (what iPad decoders expect, whatever the source), or uploaded to the GPU (NV12
+// is the same 4:2:0 layout) for VA-API.
+const encoderInputFilter = (encoder: VideoEncoder): string =>
+  encoder.kind === 'vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p';
+
+const videoCodecArgs = (encoder: VideoEncoder, settings: EncoderProfile): string[] => {
+  if (encoder.kind === 'vaapi') {
+    return [
+      '-c:v',
+      'h264_vaapi',
+      '-rc_mode',
+      'CQP',
+      '-qp',
+      String(settings.vaapiQp),
+      '-profile:v',
+      'high',
+      // h264_vaapi names levels without a trailing `.0` (`4`, `4.1`).
+      '-level',
+      settings.level.replace(/\.0$/, '')
+    ];
+  }
+  return [
+    '-c:v',
+    'libx264',
+    '-preset',
+    encoder.preset,
+    '-crf',
+    String(settings.crf),
+    '-maxrate',
+    `${settings.maxrateKbps}k`,
+    '-bufsize',
+    `${settings.maxrateKbps * 2}k`,
+    '-profile:v',
+    'high',
+    '-level:v',
+    settings.level
+  ];
+};
+
+// Checks VA-API encoding really works on this machine (driver, device permissions, H.264 support)
+// by encoding one second of test video with the same settings a conversion uses. Returns null when
+// it works, otherwise the reason it doesn't.
+export const checkVaapi = async (device: string): Promise<string | null> => {
+  const encoder: VideoEncoder = { kind: 'vaapi', device };
+  try {
+    const proc = Bun.spawn(
+      [
+        'ffmpeg',
+        '-hide_banner',
+        '-nostdin',
+        '-loglevel',
+        'error',
+        ...globalArgs(encoder),
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=1280x720:rate=24:duration=1',
+        '-vf',
+        encoderInputFilter(encoder),
+        ...videoCodecArgs(encoder, ENCODER_PROFILES.kids),
+        '-f',
+        'null',
+        '-'
+      ],
+      { stdout: 'ignore', stderr: 'pipe' }
+    );
+    const [stderr, exitCode] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    if (exitCode === 0) {
+      return null;
+    }
+    return stderr.trim().split('\n').at(-1) || `ffmpeg exited with code ${exitCode}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 export interface ConvertOptions {
   input: string;
   output: string;
   profile: ProfileId;
-  // x264 speed/size trade-off, e.g. `medium`.
-  preset: string;
+  encoder: VideoEncoder;
   capabilities: FfmpegCapabilities;
   signal: AbortSignal;
   onProgress: (fraction: number, etaSeconds: number | null) => void;
@@ -58,6 +147,10 @@ export class ConversionCancelled extends Error {
     super('Conversion cancelled');
   }
 }
+
+// ffmpeg itself failed while encoding (as opposed to the source being unreadable), which is worth
+// retrying with a different encoder.
+export class EncodeFailed extends Error {}
 
 // The `subtitles` filter takes a file path inside the filter graph, where quotes, colons and
 // backslashes all need escaping. Rather than escape arbitrary media paths, point it at a symlink
@@ -82,17 +175,15 @@ interface VideoFilter {
 
 const buildVideoFilter = (
   probe: ProbeResult,
-  profile: ProfileId,
-  capabilities: FfmpegCapabilities,
+  options: ConvertOptions,
   subtitleSource: string | null
 ): VideoFilter => {
-  const { maxWidth, maxHeight } = ENCODER_PROFILES[profile];
+  const { maxWidth, maxHeight } = ENCODER_PROFILES[options.profile];
   // Fit within the profile's box, keep the aspect ratio, never upscale, keep dimensions even.
   const scale =
     `scale=w='min(${maxWidth},iw)':h='min(${maxHeight},ih)'` +
     ':force_original_aspect_ratio=decrease:force_divisible_by=2';
-  // 8-bit 4:2:0 is what iPad H.264 decoders expect, whatever the source (e.g. 10-bit).
-  const finish = 'format=yuv420p[v]';
+  const finish = `${encoderInputFilter(options.encoder)}[v]`;
   const video = `[0:${probe.videoStreamIndex}]`;
   const forced = probe.forcedSubtitle;
 
@@ -107,7 +198,7 @@ const buildVideoFilter = (
       graph: `${video}${scale},subtitles=filename=${subtitleSource}:si=${forced.subtitleIndex},${finish}`
     };
   }
-  if (forced?.kind === 'text' && !capabilities.canBurnTextSubtitles) {
+  if (forced?.kind === 'text' && !options.capabilities.canBurnTextSubtitles) {
     return {
       graph: `${video}${scale},${finish}`,
       warning: `Forced ${forced.codec} subtitles were not burned in: this ffmpeg has no libass (subtitles filter)`
@@ -122,7 +213,7 @@ const buildArgs = (
   filterGraph: string,
   partialOutput: string
 ): string[] => {
-  const encoder = ENCODER_PROFILES[options.profile];
+  const settings = ENCODER_PROFILES[options.profile];
   const audio =
     probe.audioStreamIndex === null
       ? ['-an']
@@ -132,7 +223,7 @@ const buildArgs = (
           '-c:a',
           'aac',
           '-b:a',
-          `${encoder.audioKbps}k`,
+          `${settings.audioKbps}k`,
           // Downmix surround to stereo: iPad speakers and headphones are two channels anyway.
           '-ac',
           '2'
@@ -148,26 +239,14 @@ const buildArgs = (
     'pipe:1',
     '-stats_period',
     '1',
+    ...globalArgs(options.encoder),
     '-i',
     options.input,
     '-filter_complex',
     filterGraph,
     '-map',
     '[v]',
-    '-c:v',
-    'libx264',
-    '-preset',
-    options.preset,
-    '-crf',
-    String(encoder.crf),
-    '-maxrate',
-    `${encoder.maxrateKbps}k`,
-    '-bufsize',
-    `${encoder.maxrateKbps * 2}k`,
-    '-profile:v',
-    'high',
-    '-level:v',
-    encoder.level,
+    ...videoCodecArgs(options.encoder, settings),
     ...audio,
     // No other subtitle or data streams: forced subtitles are already in the picture.
     '-sn',
@@ -219,7 +298,7 @@ const readProgress = async (
 // Converts `input` to an iPad-friendly MP4 at `output`. Writes to a `.partial` file first and only
 // renames on success, so a finished-looking file is always complete.
 export const convertVideo = async (options: ConvertOptions): Promise<ConvertResult> => {
-  const { input, output, profile, capabilities, signal, onProgress } = options;
+  const { input, output, capabilities, signal, onProgress } = options;
 
   const probe = await probeVideo(input, signal);
   const partialOutput = `${output}.partial`;
@@ -228,7 +307,7 @@ export const convertVideo = async (options: ConvertOptions): Promise<ConvertResu
   const needsSubtitleSource =
     probe.forcedSubtitle?.kind === 'text' && capabilities.canBurnTextSubtitles;
   const subtitleSource = needsSubtitleSource ? await createSubtitleSourceLink(input) : null;
-  const filter = buildVideoFilter(probe, profile, capabilities, subtitleSource);
+  const filter = buildVideoFilter(probe, options, subtitleSource);
 
   try {
     // `nice` keeps the download server responsive: conversion yields to everything else.
@@ -247,7 +326,7 @@ export const convertVideo = async (options: ConvertOptions): Promise<ConvertResu
     }
     if (exitCode !== 0) {
       const reason = stderr.trim().split('\n').at(-1);
-      throw new Error(reason ? `ffmpeg: ${reason}` : `ffmpeg exited with code ${exitCode}`);
+      throw new EncodeFailed(reason ? `ffmpeg: ${reason}` : `ffmpeg exited with code ${exitCode}`);
     }
 
     await rename(partialOutput, output);

@@ -44,6 +44,16 @@ const readPreset = (): string => {
   return preset;
 };
 
+const VIDEO_ENCODERS = ['x264', 'vaapi'] as const;
+
+const readVideoEncoder = (): (typeof VIDEO_ENCODERS)[number] => {
+  const encoder = process.env.VIDEO_ENCODER || 'x264';
+  if (!(VIDEO_ENCODERS as readonly string[]).includes(encoder)) {
+    throw new Error(`VIDEO_ENCODER must be one of ${VIDEO_ENCODERS.join(', ')}, got "${encoder}"`);
+  }
+  return encoder as (typeof VIDEO_ENCODERS)[number];
+};
+
 export const config = {
   port: readNumber('PORT', 3001),
   // Root of the media library; every video file beneath it is listed.
@@ -58,5 +68,8 @@ export const config = {
   stableMs: readNumber('STABLE_SECONDS', 10) * 1000,
   // ffmpeg processes allowed at once. Each already uses every CPU core, so 1 is usually right.
   maxConcurrentConversions: readNumber('MAX_CONCURRENT_CONVERSIONS', 1),
-  x264Preset: readPreset()
+  x264Preset: readPreset(),
+  // `vaapi` asks for Intel GPU encoding; startup checks it works and falls back to x264 if not.
+  videoEncoder: readVideoEncoder(),
+  vaapiDevice: process.env.VAAPI_DEVICE || '/dev/dri/renderD128'
 } as const;

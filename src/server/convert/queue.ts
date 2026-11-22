@@ -3,7 +3,15 @@ import { join } from 'node:path';
 
 import type { ProfileId } from '../../shared/profiles';
 import type { VideoStore } from '../videos/store';
-import { ConversionCancelled, type FfmpegCapabilities, convertVideo } from './ffmpeg';
+import {
+  ConversionCancelled,
+  type ConvertOptions,
+  type ConvertResult,
+  convertVideo,
+  EncodeFailed,
+  type FfmpegCapabilities,
+  type VideoEncoder
+} from './ffmpeg';
 import { outputPathFor, removeLeftoverPartials } from './outputs';
 
 export interface QueueOptions {
@@ -31,10 +39,12 @@ export class ConversionQueue {
   readonly #waiting: Job[] = [];
   readonly #running = new Map<string, Job>();
   #capabilities: FfmpegCapabilities = { version: null, canBurnTextSubtitles: false };
+  #encoder: VideoEncoder;
 
   constructor(store: VideoStore, options: QueueOptions) {
     this.#store = store;
     this.#options = options;
+    this.#encoder = { kind: 'x264', preset: options.preset };
     // A video that leaves the media folder takes its pending/running conversions with it.
     store.events.on('change', ({ videos }) => {
       const present = new Set(videos.map((video) => video.id));
@@ -46,8 +56,10 @@ export class ConversionQueue {
     });
   }
 
-  async start(capabilities: FfmpegCapabilities) {
+  // `encoder` is what startup found usable: VA-API if requested and working, otherwise x264.
+  async start(capabilities: FfmpegCapabilities, encoder: VideoEncoder) {
     this.#capabilities = capabilities;
+    this.#encoder = encoder;
     const removed = await removeLeftoverPartials(this.#options.outputDir);
     if (removed > 0) {
       console.log(`Removed ${removed} unfinished conversion file(s) from a previous run`);
@@ -100,6 +112,26 @@ export class ConversionQueue {
     }
   }
 
+  // Converts with the configured encoder; if a GPU encode fails part-way (e.g. a source format the
+  // old driver chokes on), starts again in software rather than failing the job, and says so.
+  async #convertWithFallback(options: ConvertOptions): Promise<ConvertResult> {
+    try {
+      return await convertVideo(options);
+    } catch (error) {
+      if (!(error instanceof EncodeFailed) || options.encoder.kind !== 'vaapi') {
+        throw error;
+      }
+      console.warn(`  Hardware encoding failed (${error.message}); retrying with x264`);
+      options.onProgress(0, null);
+      const result = await convertVideo({
+        ...options,
+        encoder: { kind: 'x264', preset: this.#options.preset }
+      });
+      const fallback = `Converted in software: hardware encoding failed (${error.message})`;
+      return { warning: result.warning ? `${fallback}. ${result.warning}` : fallback };
+    }
+  }
+
   async #run({ videoId, profile, controller }: Job) {
     const video = this.#store.get(videoId);
     if (!video) {
@@ -111,14 +143,14 @@ export class ConversionQueue {
 
     this.#store.setOutput(videoId, profile, { status: 'converting' });
     this.#store.setProgress({ videoId, profile, fraction: 0, etaSeconds: null });
-    console.log(`Converting ${video.relativePath} → ${profile}`);
+    console.log(`Converting ${video.relativePath} → ${profile} with ${this.#encoder.kind}`);
 
     try {
-      const { warning } = await convertVideo({
+      const { warning } = await this.#convertWithFallback({
         input,
         output,
         profile,
-        preset: this.#options.preset,
+        encoder: this.#encoder,
         capabilities: this.#capabilities,
         signal: controller.signal,
         onProgress: (fraction, etaSeconds) =>

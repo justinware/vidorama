@@ -1,7 +1,7 @@
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 
 import { config } from './config';
-import { detectFfmpeg } from './convert/ffmpeg';
+import { checkVaapi, describeEncoder, detectFfmpeg, type VideoEncoder } from './convert/ffmpeg';
 import { DOWNLOAD_ROUTE, handleDownload } from './http/download';
 import { createStaticHandler, hasBuiltClient } from './http/static';
 import { appRouter } from './router';
@@ -52,13 +52,25 @@ if (!ffmpeg.version) {
   console.warn('ffmpeg/ffprobe not found on the PATH: conversions are disabled');
 } else {
   console.log(
-    `ffmpeg ${ffmpeg.version} (preset ${config.x264Preset}, ${config.maxConcurrentConversions} at a time)`
+    `ffmpeg ${ffmpeg.version}, ${config.maxConcurrentConversions} conversion(s) at a time`
   );
   if (!ffmpeg.canBurnTextSubtitles) {
     console.warn('This ffmpeg has no libass: forced text subtitles will not be burned in');
   }
 }
-await conversionQueue.start(ffmpeg);
+
+let encoder: VideoEncoder = { kind: 'x264', preset: config.x264Preset };
+if (config.videoEncoder === 'vaapi' && ffmpeg.version) {
+  const problem = await checkVaapi(config.vaapiDevice);
+  if (problem) {
+    console.warn(`VA-API hardware encoding unavailable (${problem}); using x264`);
+  } else {
+    encoder = { kind: 'vaapi', device: config.vaapiDevice };
+  }
+}
+console.log(`Video encoder: ${describeEncoder(encoder)}`);
+
+await conversionQueue.start(ffmpeg, encoder);
 await mediaWatcher.start();
 
 const shutdown = () => {

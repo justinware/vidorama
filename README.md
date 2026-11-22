@@ -30,6 +30,8 @@ The server reads `.env` (committed defaults) and then `.env.local` (git-ignored,
 | `OUTPUT_DIR` | `./converted` | Where converted MP4s go: `<OUTPUT_DIR>/<profile>/<same path as the source>.mp4`. Needs write access. |
 | `MAX_CONCURRENT_CONVERSIONS` | `1` | ffmpeg processes at once; each already uses every core |
 | `X264_PRESET` | `medium` | x264 speed/size trade-off, `ultrafast` … `veryslow` |
+| `VIDEO_ENCODER` | `x264` | `vaapi` encodes on an Intel GPU instead (see below) |
+| `VAAPI_DEVICE` | `/dev/dri/renderD128` | GPU device for `vaapi` |
 | `STATIC_DIR` | `./dist` | Built client that `bun run start` serves |
 | `STABLE_SECONDS` | `10` | A new file shows once it hasn't been modified for this long, so half-copied files stay hidden |
 
@@ -44,7 +46,9 @@ Nothing converts automatically: each row has a column per output profile (Kids, 
 | Kids | H.264 High, up to 720p, CRF 23, max 2.5 Mbps | AAC stereo 128k | iPad Air 2, iPad 6th Gen |
 | Ours | H.264 High, up to 1080p, CRF 21, max 6 Mbps | AAC stereo 160k | iPad 11th Gen |
 
-Sources are never upscaled. The main audio track is the default one (else English, else the first, skipping commentary). A **forced** subtitle track, if present, is burned into the picture. Picture-based subtitles (PGS/DVD) work with any ffmpeg; text ones (SRT/ASS) need ffmpeg built with libass (the `subtitles` filter). Homebrew's ffmpeg lacks it, so on a Mac those convert without subtitles and the row shows a warning. The server logs what it found at startup.
+Sources are never upscaled.
+
+**GPU encoding:** with `VIDEO_ENCODER=vaapi`, only the final encode moves to the Intel GPU (VA-API, `h264_vaapi` at constant QP; see `vaapiQp` in `profiles.ts`). Decoding, scaling and subtitle burn-in still run in software, so nothing else changes. At startup the server encodes one second of test video on the GPU; if that fails it logs why and uses x264. If a GPU encode fails part-way through a job, the job reruns in software and the row shows a warning. The main audio track is the default one (else English, else the first, skipping commentary). A **forced** subtitle track, if present, is burned into the picture. Picture-based subtitles (PGS/DVD) work with any ffmpeg; text ones (SRT/ASS) need ffmpeg built with libass (the `subtitles` filter). Homebrew's ffmpeg lacks it, so on a Mac those convert without subtitles and the row shows a warning. The server logs what it found at startup.
 
 Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and deleting one by hand resets that row. Queued and failed states are in memory only. Files are written as `.partial` and renamed when complete; leftovers are removed at startup. Encoder settings live in `src/server/convert/profiles.ts`.
 
@@ -67,7 +71,7 @@ For everything else: `bun run build && bun run start`. The Bun server then hosts
 | `/data/media` | read-only | The media library (`movies/`, `tv/`) |
 | `/data/converted` | read-write | Converted MP4s |
 
-Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init` so ffmpeg processes are reaped. Any setting from the Configuration table can be overridden with `-e`, e.g. `-e X264_PRESET=fast`.
+Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init` so ffmpeg processes are reaped. For GPU encoding, also pass `--device /dev/dri --group-add <gid of /dev/dri/renderD128> -e VIDEO_ENCODER=vaapi`. The image includes the i965 VA-API driver for older Intel GPUs. Any setting from the Configuration table can be overridden with `-e`, e.g. `-e X264_PRESET=fast`.
 
 **Publishing:** `.github/workflows/docker.yml` type-checks, builds and pushes `ghcr.io/justinware/vidorama:latest` (and `:sha-<commit>`) on every push to `main`. The media server's setup scripts (`vidorama.sh` in the media-config repo) pull `:latest` and publish it on port 8085. The image is private, so the server needs a one-time `docker login ghcr.io` with a GitHub token that has `read:packages`.
 
