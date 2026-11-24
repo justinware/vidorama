@@ -45,4 +45,6 @@ export interface ConversionProgress {
   fraction: number;
   // Null until ffmpeg has reported a speed.
   etaSeconds: number | null;
+  // Encoding speed as a multiple of real time (2 = twice as fast as playback). Null until known.
+  speed: number | null;
 }

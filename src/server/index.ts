@@ -72,9 +72,12 @@ console.log(`Video encoder: ${describeEncoder(encoder)}`);
 
 await conversionQueue.start(ffmpeg, encoder);
 await mediaWatcher.start();
+// After the first scan, so saved queue entries can be matched to videos.
+await conversionQueue.restore();
 
 const shutdown = () => {
   mediaWatcher.stop();
+  conversionQueue.stop();
   server.stop();
   process.exit(0);
 };

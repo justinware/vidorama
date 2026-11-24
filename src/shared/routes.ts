@@ -6,5 +6,8 @@ import type { ProfileId } from './profiles';
 // The server builds its route pattern from this (src/server/http/download.ts).
 export const DOWNLOAD_PATH = '/download';
 
-export const downloadUrl = (videoId: string, profile: ProfileId): string =>
-  `${DOWNLOAD_PATH}/${encodeURIComponent(videoId)}/${profile}`;
+// Downloads the source file as it is, rather than a converted output.
+export const ORIGINAL = 'original';
+
+export const downloadUrl = (videoId: string, variant: ProfileId | typeof ORIGINAL): string =>
+  `${DOWNLOAD_PATH}/${encodeURIComponent(videoId)}/${variant}`;

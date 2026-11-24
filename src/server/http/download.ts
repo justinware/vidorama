@@ -1,12 +1,15 @@
+import { join } from 'node:path';
+
 import type { BunRequest } from 'bun';
 
 import { isProfileId } from '../../shared/profiles';
-import { DOWNLOAD_PATH } from '../../shared/routes';
+import { DOWNLOAD_PATH, ORIGINAL } from '../../shared/routes';
 import { config } from '../config';
 import { outputPathFor } from '../convert/outputs';
 import { videoStore } from '../videos';
 
-export const DOWNLOAD_ROUTE = `${DOWNLOAD_PATH}/:videoId/:profile` as const;
+// The last segment is an output profile, or `original` for the source file itself.
+export const DOWNLOAD_ROUTE = `${DOWNLOAD_PATH}/:videoId/:variant` as const;
 
 const notFound = () => new Response('Not found', { status: 404 });
 
@@ -25,38 +28,65 @@ const attachment = (fileName: string): string => {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 };
 
-// Name the browser saves the file as: the source's name with an .mp4 extension, so it reads
+const fileNameOf = (relativePath: string): string =>
+  relativePath.slice(relativePath.lastIndexOf('/') + 1);
+
+// Name a converted file is saved as: the source's name with an .mp4 extension, so it reads
 // naturally in an iPad's Files app or video player.
-const downloadName = (relativePath: string): string => {
-  const base = relativePath.slice(relativePath.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
-  return `${base}.mp4`;
+const outputName = (relativePath: string): string =>
+  `${fileNameOf(relativePath).replace(/\.[^.]+$/, '')}.mp4`;
+
+const SOURCE_TYPES: Record<string, string> = {
+  mkv: 'video/x-matroska',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  avi: 'video/x-msvideo',
+  webm: 'video/webm'
 };
 
-// Serves a finished output. The path comes from the store, never from the URL, so a request can
-// only ever reach a converted file. Bun answers Range requests itself, which lets a large download
-// resume after a dropped connection.
-export const handleDownload = async (request: BunRequest<typeof DOWNLOAD_ROUTE>) => {
-  const { videoId, profile } = request.params;
-  if (!isProfileId(profile)) {
-    return notFound();
-  }
-  const video = videoStore.get(videoId);
-  if (!video || video.outputs[profile]?.status !== 'done') {
-    return notFound();
-  }
+const sourceType = (relativePath: string): string =>
+  SOURCE_TYPES[relativePath.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 
-  const file = Bun.file(outputPathFor(config.outputDir, profile, video.relativePath));
+const sendFile = async (path: string, contentType: string, fileName: string) => {
+  const file = Bun.file(path);
   if (!(await file.exists())) {
     return notFound();
   }
-
   return new Response(file, {
     headers: {
-      'Content-Type': 'video/mp4',
-      'Content-Disposition': attachment(downloadName(video.relativePath)),
+      'Content-Type': contentType,
+      'Content-Disposition': attachment(fileName),
       'Accept-Ranges': 'bytes',
       // A re-conversion can replace the file under the same URL.
       'Cache-Control': 'no-store'
     }
   });
+};
+
+// Serves a finished output, or the original source file (to check it before converting). Paths
+// come from the store, never from the URL, so a request can only reach a listed video or a
+// converted file. Bun answers Range requests itself, which lets a large download resume after a
+// dropped connection.
+export const handleDownload = async (request: BunRequest<typeof DOWNLOAD_ROUTE>) => {
+  const { videoId, variant } = request.params;
+  const video = videoStore.get(videoId);
+  if (!video) {
+    return notFound();
+  }
+  if (variant === ORIGINAL) {
+    return sendFile(
+      join(videoStore.mediaDir, video.relativePath),
+      sourceType(video.relativePath),
+      fileNameOf(video.relativePath)
+    );
+  }
+  if (!isProfileId(variant) || video.outputs[variant]?.status !== 'done') {
+    return notFound();
+  }
+  return sendFile(
+    outputPathFor(config.outputDir, variant, video.relativePath),
+    'video/mp4',
+    outputName(video.relativePath)
+  );
 };

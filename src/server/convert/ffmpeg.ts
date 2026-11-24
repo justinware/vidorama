@@ -1,4 +1,5 @@
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
+import type { Subprocess } from 'bun';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 
@@ -111,7 +112,8 @@ export const checkVaapi = async (device: string): Promise<string | null> => {
         'testsrc2=size=1280x720:rate=24:duration=1',
         '-vf',
         encoderInputFilter(encoder),
-        ...videoCodecArgs(encoder, ENCODER_PROFILES.kids),
+        // The settings of the profile that actually uses the GPU.
+        ...videoCodecArgs(encoder, ENCODER_PROFILES.ours),
         '-f',
         'null',
         '-'
@@ -135,7 +137,10 @@ export interface ConvertOptions {
   encoder: VideoEncoder;
   capabilities: FfmpegCapabilities;
   signal: AbortSignal;
-  onProgress: (fraction: number, etaSeconds: number | null) => void;
+  // `speed` is ffmpeg's encoding speed as a multiple of real time, once known.
+  onProgress: (fraction: number, etaSeconds: number | null, speed: number | null) => void;
+  // Hands over the ffmpeg process as it starts, so the queue can suspend and resume it.
+  onSpawn?: (process: Subprocess) => void;
 }
 
 export interface ConvertResult {
@@ -289,7 +294,7 @@ const readProgress = async (
       } else if (key === 'progress') {
         const fraction = Math.min(outTimeSeconds / durationSeconds, 1);
         const eta = speed ? Math.max(durationSeconds - outTimeSeconds, 0) / speed : null;
-        onProgress(fraction, eta);
+        onProgress(fraction, eta, speed);
       }
     }
   }
@@ -298,7 +303,7 @@ const readProgress = async (
 // Converts `input` to an iPad-friendly MP4 at `output`. Writes to a `.partial` file first and only
 // renames on success, so a finished-looking file is always complete.
 export const convertVideo = async (options: ConvertOptions): Promise<ConvertResult> => {
-  const { input, output, capabilities, signal, onProgress } = options;
+  const { input, output, capabilities, signal, onProgress, onSpawn } = options;
 
   const probe = await probeVideo(input, signal);
   const partialOutput = `${output}.partial`;
@@ -315,6 +320,7 @@ export const convertVideo = async (options: ConvertOptions): Promise<ConvertResu
       ['nice', '-n', '10', 'ffmpeg', ...buildArgs(probe, options, filter.graph, partialOutput)],
       { stdout: 'pipe', stderr: 'pipe', signal }
     );
+    onSpawn?.(proc);
     const [, stderr, exitCode] = await Promise.all([
       readProgress(proc.stdout, probe.durationSeconds, onProgress),
       new Response(proc.stderr).text(),

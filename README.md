@@ -41,20 +41,28 @@ To try it on a dev machine: `cp .env.local.example .env.local` (points `MEDIA_DI
 
 Nothing converts automatically: each row has a column per output profile (Kids, Ours) with a **Convert** button. Requests queue first-in first-out, `MAX_CONCURRENT_CONVERSIONS` at a time, and ffmpeg runs under `nice` so the server stays responsive. Running conversions can be stopped, queued ones removed, and failed ones retried.
 
+### Batches and the queue
+
+For a whole season at once, type in the filter box (every word must appear in the path, e.g. `bluey s02`), tick the header checkbox, and press **Kids** or **Ours** in the selection bar. Batches are queued in natural path order (S01E02 before S01E10), whatever the table is sorted by; anything already done or queued is skipped, and failed ones are retried.
+
+Whenever the queue has entries, a **Queue** panel above the table lists them in order with each one's state, plus overall progress and an estimate of time left (from each source's duration and the speed of recent jobs for that profile). The queue runs as soon as something is added. **Pause** suspends the running ffmpeg (`SIGSTOP`, so it frees the CPU/GPU but loses nothing) and holds the rest; **Resume** carries on where it stopped. Finished entries stay listed until **Clear finished**.
+
+The queue is saved to `OUTPUT_DIR/.vidorama-queue.json` on every change, so it survives a restart: waiting entries (and the paused state) carry on, a conversion that was mid-way starts again from the beginning, and entries whose video has since gone are dropped. On shutdown the server kills its ffmpeg processes, including suspended ones.
+
 | Profile | Video | Audio | For |
 | --- | --- | --- | --- |
-| Kids | H.264 High, up to 720p, CRF 23, max 2.5 Mbps | AAC stereo 128k | iPad Air 2, iPad 6th Gen |
-| Ours | H.264 High, up to 1080p, CRF 21, max 6 Mbps | AAC stereo 160k | iPad 11th Gen |
+| Kids | H.264 High, up to 720p, always x264, CRF 23, max 1.3 Mbps (about 1 GB per 100 min at most) | AAC stereo 96k | iPad Air 2, iPad 6th Gen |
+| Ours | H.264 High, up to 1080p, GPU when available (QP 23), else x264 CRF 21, max 6 Mbps | AAC stereo 160k | iPad 11th Gen |
 
 Sources are never upscaled.
 
-**GPU encoding:** with `VIDEO_ENCODER=vaapi`, only the final encode moves to the Intel GPU (VA-API, `h264_vaapi` at constant QP; see `vaapiQp` in `profiles.ts`). Decoding, scaling and subtitle burn-in still run in software, so nothing else changes. At startup the server encodes one second of test video on the GPU; if that fails it logs why and uses x264. If a GPU encode fails part-way through a job, the job reruns in software and the row shows a warning. The main audio track is the default one (else English, else the first, skipping commentary). A **forced** subtitle track, if present, is burned into the picture. Picture-based subtitles (PGS/DVD) work with any ffmpeg; text ones (SRT/ASS) need ffmpeg built with libass (the `subtitles` filter). Homebrew's ffmpeg lacks it, so on a Mac those convert without subtitles and the row shows a warning. The server logs what it found at startup.
+**GPU encoding:** with `VIDEO_ENCODER=vaapi`, profiles marked `useHardware` (Ours) encode on the Intel GPU. It's several times faster than x264 but needs much more bitrate for the same quality, so Kids, where file size matters most, always uses x264. Only the final encode moves to the GPU (VA-API, `h264_vaapi` at constant QP; see `vaapiQp` in `profiles.ts`). Decoding, scaling and subtitle burn-in still run in software, so nothing else changes. At startup the server encodes one second of test video on the GPU; if that fails it logs why and uses x264. If a GPU encode fails part-way through a job, the job reruns in software and the row shows a warning. The main audio track is the default one (else English, else the first, skipping commentary). A **forced** subtitle track, if present, is burned into the picture. Picture-based subtitles (PGS/DVD) work with any ffmpeg; text ones (SRT/ASS) need ffmpeg built with libass (the `subtitles` filter). Homebrew's ffmpeg lacks it, so on a Mac those convert without subtitles and the row shows a warning. The server logs what it found at startup.
 
-Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and deleting one by hand resets that row. Queued and failed states are in memory only. Files are written as `.partial` and renamed when complete; leftovers are removed at startup. Encoder settings live in `src/server/convert/profiles.ts`.
+Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and deleting one by hand resets that row. Failed states shown in the table are in memory only (the queue panel keeps its own record until cleared). Files are written as `.partial` and renamed when complete; leftovers are removed at startup. Encoder settings live in `src/server/convert/profiles.ts`.
 
 ## Downloads
 
-A Ready output has a download button linking to `/download/<video id>/<profile>`. The server looks the file up by id (the URL never carries a file path), sends it as an attachment named after the source (`Some.Film.2024.mp4`), and supports range requests, so an interrupted download can resume.
+A Ready output has a download button linking to `/download/<video id>/<profile>`, and each name in the table links to `/download/<video id>/original`, the source file as it is, to check it (audio, subtitles) before converting. The server looks the file up by id (the URL never carries a file path), sends it as an attachment named after the source (`Some.Film.2024.mp4`), and supports range requests, so an interrupted download can resume.
 
 ## Running it for real (and testing from an iPad)
 
@@ -77,11 +85,11 @@ Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init`
 
 ## Where things live
 
-- `src/shared/` — types shared by client and server (the `Video` model).
-- `src/server/` — Bun HTTP server (`index.ts`: tRPC, download and static routes; `http/` holds the download and static handlers), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the queue), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
-- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), and `videos/` (`useVideos` / `useConversionProgress` subscription hooks, the TanStack Table v9 `VideoTable`, and `OutputCell` for each profile column).
+- `src/shared/` — types shared by client and server (the `Video` and `QueueSnapshot` models, profiles, download URLs).
+- `src/server/` — Bun HTTP server (`index.ts`: tRPC, download and static routes; `http/` holds the download and static handlers), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the persisted queue and its router), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
+- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), `queue/` (the `useQueue` subscription and actions, and `QueuePanel`), `ui/` (shared icon-button actions), and `videos/` (`useVideos` / `useConversionProgress` subscription hooks, the TanStack Table v9 `VideoTable` with its `SelectionBar`, and `OutputCell` for each profile column).
 - `index.html` / `public/site.webmanifest` — page title, meta description and icons.
 
-In dev, Vite proxies `/trpc` to the Bun server, so the client always uses a relative URL.
+In dev, Vite proxies `/trpc` and `/download` to the Bun server, so the client always uses a relative URL.
 
 The favicons in `public/` are drawn in `cyan` with the letter `V`. To change either, edit the `favicons` script in `package.json` and run it again — and keep `logoLetter` in `src/client/App.tsx` matching.

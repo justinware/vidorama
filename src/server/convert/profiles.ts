@@ -5,17 +5,21 @@ import type { ProfileId } from '../../shared/profiles';
 // and software HEVC would take many hours per film.
 //
 // With x264 (software), quality is "capped CRF": constant quality (`crf`, lower is better and
-// bigger) with a bitrate ceiling (`maxrateKbps`) so busy scenes can't balloon the file.
+// bigger) with a bitrate ceiling (`maxrateKbps`) so busy scenes can't balloon the file. The cap
+// also bounds the file size: roughly (maxrate + audio) × duration at worst.
 //
 // With VA-API (the Intel GPU), quality is constant QP (`vaapiQp`, lower is better and bigger): the
-// closest hardware equivalent to CRF, and the mode the old i965 driver reliably supports. GPU
-// encoders need a little more bitrate than x264 for the same quality, so expect somewhat larger
-// files; raise the QP to trade quality for size.
+// closest hardware equivalent to CRF, and the mode the old i965 driver reliably supports. The GPU
+// is several times faster than x264 but needs much more bitrate for the same quality (a 720p film
+// came out around 2.4 GB), so only profiles where speed matters more than size use it
+// (`useHardware`).
 //
 // Sources are never upscaled.
 export interface EncoderProfile {
   maxWidth: number;
   maxHeight: number;
+  // Encode on the GPU when one is available; otherwise always x264.
+  useHardware: boolean;
   crf: number;
   maxrateKbps: number;
   vaapiQp: number;
@@ -25,20 +29,24 @@ export interface EncoderProfile {
 }
 
 export const ENCODER_PROFILES: Record<ProfileId, EncoderProfile> = {
-  // Older, small-storage iPads, watched by kids: small files matter more than fine detail.
+  // Older, small-storage iPads, watched by kids: small files matter more than fine detail or
+  // conversion time, so always the more efficient x264. The 1.3 Mbps cap keeps a 100-minute film
+  // to about 1 GB at most; cartoons usually come in well under.
   kids: {
     maxWidth: 1280,
     maxHeight: 720,
+    useHardware: false,
     crf: 23,
-    maxrateKbps: 2_500,
+    maxrateKbps: 1_300,
     vaapiQp: 26,
     level: '4.0',
-    audioKbps: 128
+    audioKbps: 96
   },
-  // iPad 11th Gen: full HD, higher quality.
+  // iPad 11th Gen: full HD, higher quality, plenty of space, so the fast GPU encoder is fine.
   ours: {
     maxWidth: 1920,
     maxHeight: 1080,
+    useHardware: true,
     crf: 21,
     maxrateKbps: 6_000,
     vaapiQp: 23,
