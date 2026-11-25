@@ -3,6 +3,7 @@ import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { config } from './config';
 import { checkVaapi, describeEncoder, detectFfmpeg, type VideoEncoder } from './convert/ffmpeg';
 import { DOWNLOAD_ROUTE, handleDownload } from './http/download';
+import { createFilesHandler, FILES_ROUTE } from './http/files';
 import { createStaticHandler, hasBuiltClient } from './http/static';
 import { appRouter } from './router';
 import { conversionQueue, mediaWatcher } from './videos';
@@ -23,6 +24,9 @@ const handleTrpc = (request: Request) =>
     }
   });
 
+// The built client (in dev, Vite serves it and proxies the other routes).
+const serveClient = createStaticHandler(config.staticDir);
+
 const server = Bun.serve({
   port: config.port,
   // Seconds. Must outlast the SSE ping interval in trpc.ts, or Bun closes open subscriptions.
@@ -30,10 +34,10 @@ const server = Bun.serve({
   idleTimeout: 30,
   routes: {
     [`${TRPC_ENDPOINT}/*`]: handleTrpc,
-    [DOWNLOAD_ROUTE]: handleDownload
+    [DOWNLOAD_ROUTE]: handleDownload,
+    [FILES_ROUTE]: createFilesHandler(serveClient)
   },
-  // Everything else is the built client (in dev, Vite serves it and proxies the routes above).
-  fetch: createStaticHandler(config.staticDir)
+  fetch: serveClient
 });
 
 console.log(`Vidorama server listening on ${server.url}`);

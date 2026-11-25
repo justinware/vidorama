@@ -1,7 +1,8 @@
 import { readdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { PROFILE_IDS, type ProfileId } from '../../shared/profiles';
+import type { ConvertedFile } from '../../shared/files';
 import type { OutputState } from '../../shared/video';
 
 // Converted files mirror the media folder's layout under one folder per profile, e.g.
@@ -51,4 +52,52 @@ export const removeLeftoverPartials = async (outputDir: string): Promise<number>
     partials.map((entry) => rm(join(entry.parentPath, entry.name), { force: true }))
   );
   return partials.length;
+};
+
+// A finished output: an .mp4 that isn't hidden (and so not the queue file, or anything else
+// dotted). Unfinished ones end in .partial, so never match.
+export const isConvertedFileName = (name: string) =>
+  name.toLowerCase().endsWith('.mp4') && !name.startsWith('.');
+
+// Every finished converted file, for the Files page. Read from disk each time, so it includes
+// outputs whose source has since been removed from the media folder.
+export const listConvertedFiles = async (outputDir: string): Promise<ConvertedFile[]> => {
+  const perProfile = await Promise.all(
+    PROFILE_IDS.map(async (profile) => {
+      const root = join(outputDir, profile);
+      let entries;
+      try {
+        entries = await readdir(root, { recursive: true, withFileTypes: true });
+      } catch {
+        // Nothing converted to this profile yet.
+        return [];
+      }
+      const files = entries.filter((entry) => entry.isFile() && isConvertedFileName(entry.name));
+      const listed = await Promise.all(
+        files.map(async (entry): Promise<ConvertedFile | null> => {
+          const path = join(entry.parentPath, entry.name);
+          const relativePath = relative(root, path).split(sep).join('/');
+          // Skip anything inside a hidden folder.
+          if (relativePath.split('/').some((segment) => segment.startsWith('.'))) {
+            return null;
+          }
+          try {
+            const info = await stat(path);
+            return {
+              profile,
+              relativePath,
+              name: entry.name,
+              sizeBytes: info.size,
+              convertedAt: info.mtimeMs
+            };
+          } catch {
+            // Deleted while listing.
+            return null;
+          }
+        })
+      );
+      return listed.filter((file) => file !== null);
+    })
+  );
+  return perProfile.flat();
 };

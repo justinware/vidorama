@@ -1,24 +1,29 @@
 import { useMutation } from '@tanstack/react-query';
-import { useSubscription } from '@trpc/tanstack-react-query';
 import { createContext, useContext } from 'react';
 
 import type { ProfileId } from '../../shared/profiles';
 import type { QueueSnapshot } from '../../shared/queue';
 import { useTRPC } from '../trpc';
 
-const EMPTY_QUEUE: QueueSnapshot = { paused: false, entries: [], speeds: {} };
-
-// Live view of the server's conversion queue.
-export const useQueueSnapshot = (): QueueSnapshot => {
-  const trpc = useTRPC();
-  const { data } = useSubscription(trpc.queue.onChange.subscriptionOptions());
-  return data ?? EMPTY_QUEUE;
-};
+export const EMPTY_QUEUE: QueueSnapshot = { paused: false, entries: [], speeds: {} };
 
 // Provided once near the top, so the table cells and the queue panel share one subscription.
 export const QueueContext = createContext<QueueSnapshot>(EMPTY_QUEUE);
 
 export const useQueue = (): QueueSnapshot => useContext(QueueContext);
+
+// Whether the queue drawer is open, so anything (the nav bar button, queuing a batch) can open it.
+export interface QueueDrawerState {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+export const QueueDrawerContext = createContext<QueueDrawerState>({
+  open: false,
+  setOpen: () => {}
+});
+
+export const useQueueDrawer = (): QueueDrawerState => useContext(QueueDrawerContext);
 
 export interface QueueRequest {
   videoId: string;

@@ -6,7 +6,6 @@ import {
   Flex,
   Link,
   Spinner,
-  Table,
   Text,
   Tooltip
 } from '@radix-ui/themes';
@@ -19,13 +18,15 @@ import {
   tableFeatures,
   useTable
 } from '@tanstack/react-table';
-import { ArrowDown, ArrowUp, FolderX, TriangleAlert } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { FolderX, TriangleAlert } from 'lucide-react';
+import { memo, useMemo, useState } from 'react';
 
 import { PROFILES, PROFILE_IDS } from '../../shared/profiles';
 import { downloadUrl, ORIGINAL } from '../../shared/routes';
 import type { Video } from '../../shared/video';
-import { QueuePanel } from '../queue/QueuePanel';
+import { DataTable } from '../ui/DataTable';
+import { filterWords, matchesWords } from '../ui/FilterField';
+import { DeleteVideo } from './DeleteVideo';
 import { OutputCell } from './OutputCell';
 import { SelectionBar } from './SelectionBar';
 import { formatBytes, formatDateTime, formatLibrary, formatSubfolder } from './format';
@@ -133,18 +134,13 @@ const columns = helper.columns([
       ),
       cell: (info) => <OutputCell video={info.row.original} profile={profile} />
     })
-  )
+  ),
+  helper.display({
+    id: 'delete',
+    header: () => null,
+    cell: (info) => <DeleteVideo video={info.row.original} />
+  })
 ]);
-
-const SortIcon = ({ direction }: { direction: false | 'asc' | 'desc' }) => {
-  if (direction === 'asc') {
-    return <ArrowUp size={14} aria-hidden />;
-  }
-  if (direction === 'desc') {
-    return <ArrowDown size={14} aria-hidden />;
-  }
-  return null;
-};
 
 interface EmptyMessageProps extends Pick<VideosState, 'loading' | 'available'> {
   filtering: boolean;
@@ -168,17 +164,22 @@ const EmptyMessage = ({ loading, available, filtering }: EmptyMessageProps) => {
   return <Text color="gray">No videos yet — new downloads will appear here.</Text>;
 };
 
-// Every word typed must appear somewhere in the path, so "bluey s02" finds that season.
-const matchesFilter = (video: Video, words: string[]) => {
-  const haystack = video.relativePath.toLowerCase();
-  return words.every((word) => haystack.includes(word));
-};
-
-export const VideoTable = ({ videos, loading, error, mediaDir, available }: VideosState) => {
+// Memoised: switching pages re-renders App, and re-rendering every row just as the slide starts is
+// what made it lag. Its props only change when the library does.
+export const VideoTable = memo(function VideoTable({
+  videos,
+  loading,
+  error,
+  mediaDir,
+  available
+}: VideosState) {
   const [filter, setFilter] = useState('');
-  const words = useMemo(() => filter.toLowerCase().split(/\s+/).filter(Boolean), [filter]);
+  const words = useMemo(() => filterWords(filter), [filter]);
   const shown = useMemo(
-    () => (words.length === 0 ? videos : videos.filter((video) => matchesFilter(video, words))),
+    () =>
+      words.length === 0
+        ? videos
+        : videos.filter((video) => matchesWords(video.relativePath, words)),
     [videos, words]
   );
 
@@ -190,7 +191,6 @@ export const VideoTable = ({ videos, loading, error, mediaDir, available }: Vide
     initialState: { sorting: [{ id: 'addedAt', desc: true }] }
   });
 
-  const rows = table.getRowModel().rows;
   // Only rows still shown count, so narrowing the filter can't queue something out of sight.
   const selected = table.getSelectedRowModel().rows.map((row) => row.original);
 
@@ -217,8 +217,6 @@ export const VideoTable = ({ videos, loading, error, mediaDir, available }: Vide
         </Callout.Root>
       )}
 
-      <QueuePanel />
-
       <SelectionBar
         filter={filter}
         onFilterChange={setFilter}
@@ -226,61 +224,16 @@ export const VideoTable = ({ videos, loading, error, mediaDir, available }: Vide
         onClearSelection={() => table.resetRowSelection()}
       />
 
-      <Table.Root variant="surface">
-        <Table.Header>
-          {table.getHeaderGroups().map((group) => (
-            <Table.Row key={group.id}>
-              {group.headers.map((header) => {
-                const sortable = header.column.getCanSort();
-                const sorted = header.column.getIsSorted();
-                return (
-                  <Table.ColumnHeaderCell
-                    key={header.id}
-                    onClick={sortable ? header.column.getToggleSortingHandler() : undefined}
-                    style={sortable ? { cursor: 'pointer', userSelect: 'none' } : undefined}
-                    aria-sort={
-                      sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
-                    }
-                  >
-                    {!header.isPlaceholder && (
-                      <Flex align="center" gap="1">
-                        <table.FlexRender header={header} />
-                        <SortIcon direction={sorted} />
-                      </Flex>
-                    )}
-                  </Table.ColumnHeaderCell>
-                );
-              })}
-            </Table.Row>
-          ))}
-        </Table.Header>
-
-        <Table.Body>
-          {rows.map((row) => (
-            <Table.Row key={row.id} align="center">
-              {row.getAllCells().map((cell) => (
-                <Table.Cell key={cell.id}>
-                  <table.FlexRender cell={cell} />
-                </Table.Cell>
-              ))}
-            </Table.Row>
-          ))}
-
-          {rows.length === 0 && (
-            <Table.Row>
-              <Table.Cell colSpan={columns.length}>
-                <Flex justify="center" align="center" gap="2" py="5">
-                  <EmptyMessage
-                    loading={loading}
-                    available={available}
-                    filtering={words.length > 0 && videos.length > 0}
-                  />
-                </Flex>
-              </Table.Cell>
-            </Table.Row>
-          )}
-        </Table.Body>
-      </Table.Root>
+      <DataTable
+        table={table}
+        empty={
+          <EmptyMessage
+            loading={loading}
+            available={available}
+            filtering={words.length > 0 && videos.length > 0}
+          />
+        }
+      />
     </Flex>
   );
-};
+});

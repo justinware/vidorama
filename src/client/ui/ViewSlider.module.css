@@ -1,0 +1,29 @@
+/* Clips the track to one view's width. */
+.root {
+  overflow-x: hidden;
+}
+
+/* Both views side by side, each the width of the root, and both the height of the taller
+   (stretch), so the slide never changes the height of anything. The duration and curve are
+   ViewToggle's (its arrow and underline), so everything moves together. */
+.track {
+  display: flex;
+  align-items: stretch;
+  width: 200%;
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.showSecond {
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track {
+    transition: none;
+  }
+}
+
+.panel {
+  width: 50%;
+  min-width: 0;
+}

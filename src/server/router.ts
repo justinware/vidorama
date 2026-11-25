@@ -1,10 +1,14 @@
 import { queueRouter } from './convert/router';
+import { filesRouter } from './files';
+import { liveRouter } from './live';
 import { router } from './trpc';
 import { videosRouter } from './videos/router';
 
 export const appRouter = router({
   videos: videosRouter,
-  queue: queueRouter
+  queue: queueRouter,
+  live: liveRouter,
+  files: filesRouter
 });
 
 // The client imports this type only — no server code crosses into the browser bundle.

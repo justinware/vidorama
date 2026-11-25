@@ -45,7 +45,7 @@ Nothing converts automatically: each row has a column per output profile (Kids, 
 
 For a whole season at once, type in the filter box (every word must appear in the path, e.g. `bluey s02`), tick the header checkbox, and press **Kids** or **Ours** in the selection bar. Batches are queued in natural path order (S01E02 before S01E10), whatever the table is sorted by; anything already done or queued is skipped, and failed ones are retried.
 
-Whenever the queue has entries, a **Queue** panel above the table lists them in order with each one's state, plus overall progress and an estimate of time left (from each source's duration and the speed of recent jobs for that profile). The queue runs as soon as something is added. **Pause** suspends the running ffmpeg (`SIGSTOP`, so it frees the CPU/GPU but loses nothing) and holds the rest; **Resume** carries on where it stopped. Finished entries stay listed until **Clear finished**.
+The **queue drawer** slides in from the right, opened by the **Queue** button at the end of the library's filter row (it shows `3/13` while converting, with the full summary in its tooltip) or automatically when a batch is queued. The page behind it is dimmed while it's open; Escape, the close button or a click on the dimmed page closes it. It lists the entries in order with each one's state, plus overall progress and an estimate of time left (from each source's duration and the speed of recent jobs for that profile). The queue runs as soon as something is added. **Pause** suspends the running ffmpeg (`SIGSTOP`, so it frees the CPU/GPU but loses nothing) and holds the rest; **Resume** carries on where it stopped. Finished entries stay listed until **Clear finished**.
 
 The queue is saved to `OUTPUT_DIR/.vidorama-queue.json` on every change, so it survives a restart: waiting entries (and the paused state) carry on, a conversion that was mid-way starts again from the beginning, and entries whose video has since gone are dropped. On shutdown the server kills its ffmpeg processes, including suspended ones.
 
@@ -62,6 +62,12 @@ Finished files are the record: a restart rediscovers them from `OUTPUT_DIR`, and
 
 ## Downloads
 
+### Files page
+
+`/files` lists every converted file (from `OUTPUT_DIR`, so including outputs whose source has since been deleted), with a filter, sizes and conversion dates, in the same table as the library. Switch to it with the view toggle in the nav bar (the pages slide across in step with the toggle's own animation: `ui/ViewSlider`, Binorama's Math/Table slide generalised to whole pages. As in Binorama, the shell is fixed height with the footer pinned and the content scrolling, and both pages are the height of the taller, so the slide is purely sideways), or open it directly on any device. It's deliberately static: the list is fetched when the page opens (or on Refresh, or on coming back to the tab), with no live stream. Each file has a readable, bookmarkable URL that downloads it: `/files/<profile>/<path in the media folder>.mp4`, e.g. `/files/kids/tv/Some Show/Season 1/Ep.mp4`. Only finished MP4s inside a profile folder are served there; never `.partial` files, the queue file, anything hidden, or anything outside `OUTPUT_DIR`.
+
+Each row ends with a bin button that permanently deletes the video, after a confirmation naming what goes: the source file and its converted files (which would otherwise be stranded with nothing listing them), cancelling any queued conversions. It's for freeing space once a video is on the iPads. If Radarr or Sonarr still monitor it, they may treat it as missing and download it again; their **Unmonitor Deleted Movies / Episodes** settings (Settings → Media Management) prevent that.
+
 A Ready output has a download button linking to `/download/<video id>/<profile>`, and each name in the table links to `/download/<video id>/original`, the source file as it is, to check it (audio, subtitles) before converting. The server looks the file up by id (the URL never carries a file path), sends it as an attachment named after the source (`Some.Film.2024.mp4`), and supports range requests, so an interrupted download can resume.
 
 ## Running it for real (and testing from an iPad)
@@ -76,7 +82,7 @@ For everything else: `bun run build && bun run start`. The Bun server then hosts
 
 | Mount | Access | Meaning |
 | --- | --- | --- |
-| `/data/media` | read-only | The media library (`movies/`, `tv/`) |
+| `/data/media` | read-write | The media library (`movies/`, `tv/`); write access is only for deleting videos |
 | `/data/converted` | read-write | Converted MP4s |
 
 Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init` so ffmpeg processes are reaped. For GPU encoding, also pass `--device /dev/dri --group-add <gid of /dev/dri/renderD128> -e VIDEO_ENCODER=vaapi`. The image includes the i965 VA-API driver for older Intel GPUs. Any setting from the Configuration table can be overridden with `-e`, e.g. `-e X264_PRESET=fast`.
@@ -87,9 +93,11 @@ Run it as the user that owns those folders (`--user <uid>:<gid>`), with `--init`
 
 - `src/shared/` — types shared by client and server (the `Video` and `QueueSnapshot` models, profiles, download URLs).
 - `src/server/` — Bun HTTP server (`index.ts`: tRPC, download and static routes; `http/` holds the download and static handlers), tRPC setup (`trpc.ts`), root router (`router.ts`, exports the `AppRouter` type), `config.ts` (env vars), `convert/` (ffprobe stream picking, the ffmpeg runner, output paths, the persisted queue and its router), and `videos/` (in-memory `VideoStore`, the `MediaWatcher` that syncs it with `MEDIA_DIR`, and the router).
-- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), `queue/` (the `useQueue` subscription and actions, and `QueuePanel`), `ui/` (shared icon-button actions), and `videos/` (`useVideos` / `useConversionProgress` subscription hooks, the TanStack Table v9 `VideoTable` with its `SelectionBar`, and `OutputCell` for each profile column).
+- `src/client/` — React app: tRPC/React Query wiring (`trpc.ts`, `main.tsx`), the `<Shell>` (`App.tsx`), `live.ts` (the one live stream: library, progress and queue, see below), `page.ts` / `PageToggle.tsx` (the two pages and the nav bar toggle between them), `ui/ViewSlider` (the slide between them), `files/` (the Files page), `queue/` (queue context, actions and drawer state, `QueueDrawer`, its nav bar `QueueButton`, and `summary.ts`), `ui/` (shared icon-button actions), and `videos/` (`useVideos` / `useConversionProgress`, derived from the live stream, the TanStack Table v9 `VideoTable`, rendered by the shared `ui/DataTable` with its `SelectionBar`, `OutputCell` for each profile column, and `DeleteVideo`).
 - `index.html` / `public/site.webmanifest` — page title, meta description and icons.
 
-In dev, Vite proxies `/trpc` and `/download` to the Bun server, so the client always uses a relative URL.
+Everything live reaches the page over a single server-sent-events stream (`live.onUpdate`, see `src/shared/live.ts`). Keep it to one: over plain http a browser allows only six connections per server across all its tabs, and each open stream holds one, so a stream per kind used them all up with two tabs open and downloads then hung.
+
+In dev, Vite proxies `/trpc`, `/download` and the `.mp4` URLs under `/files` to the Bun server (the `/files` page itself is the client's), so the client always uses a relative URL.
 
 The favicons in `public/` are drawn in `cyan` with the letter `V`. To change either, edit the `favicons` script in `package.json` and run it again — and keep `logoLetter` in `src/client/App.tsx` matching.

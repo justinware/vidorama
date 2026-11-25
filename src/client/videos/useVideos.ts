@@ -1,7 +1,5 @@
-import { useSubscription } from '@trpc/tanstack-react-query';
-
 import type { Video } from '../../shared/video';
-import { useTRPC } from '../trpc';
+import type { LiveState } from '../live';
 
 // Module-scope fallback: a fresh `[]` each render would invalidate the table's row models.
 const NO_VIDEOS: Video[] = [];
@@ -17,17 +15,11 @@ export interface VideosState {
   available: boolean;
 }
 
-// Live view of the server's library. The subscription delivers a full snapshot on connect and
-// after every change, and httpSubscriptionLink reconnects on its own if the stream drops.
-export const useVideos = (): VideosState => {
-  const trpc = useTRPC();
-  const { data, status, error } = useSubscription(trpc.videos.onChange.subscriptionOptions());
-
-  return {
-    videos: data?.videos ?? NO_VIDEOS,
-    loading: data === undefined && status !== 'error',
-    error: error?.message ?? null,
-    mediaDir: data?.mediaDir ?? null,
-    available: data?.available ?? false
-  };
-};
+// The library as the table needs it, from the live stream.
+export const videosFrom = ({ library, error }: LiveState): VideosState => ({
+  videos: library?.videos ?? NO_VIDEOS,
+  loading: library === undefined && error === null,
+  error,
+  mediaDir: library?.mediaDir ?? null,
+  available: library?.available ?? false
+});

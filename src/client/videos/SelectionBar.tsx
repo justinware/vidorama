@@ -1,10 +1,12 @@
-import { Button, Flex, Text, TextField } from '@radix-ui/themes';
-import { ArrowRightLeft, Search, X } from 'lucide-react';
+import { Button, Flex, Separator, Text } from '@radix-ui/themes';
+import { ArrowRightLeft } from 'lucide-react';
 
 import { PROFILES, PROFILE_IDS, type ProfileId } from '../../shared/profiles';
 import type { Video } from '../../shared/video';
-import { useQueueActions } from '../queue/useQueue';
+import { QueueButton } from '../queue/QueueButton';
+import { useQueueActions, useQueueDrawer } from '../queue/useQueue';
 import { ICON_SIZE } from '../ui/actions';
+import { FilterField } from '../ui/FilterField';
 
 interface SelectionBarProps {
   filter: string;
@@ -24,8 +26,8 @@ const canQueue = (video: Video, profile: ProfileId) => {
   return status === undefined || status === 'failed';
 };
 
-// Above the table: a filter to narrow it down (e.g. to one season), and once rows are ticked, a
-// way to queue them all for a profile in one go.
+// Above the table: a filter to narrow it down (e.g. to one season); once rows are ticked, a way
+// to queue them all for a profile in one go; and the button that opens the queue.
 export const SelectionBar = ({
   filter,
   onFilterChange,
@@ -33,6 +35,7 @@ export const SelectionBar = ({
   onClearSelection
 }: SelectionBarProps) => {
   const { add } = useQueueActions();
+  const drawer = useQueueDrawer();
 
   const queueAll = (profile: ProfileId) => {
     const entries = selected
@@ -43,7 +46,16 @@ export const SelectionBar = ({
       onClearSelection();
       return;
     }
-    add.mutate({ entries }, { onSuccess: onClearSelection });
+    // Opens the queue to show the batch going in, like adding to HandBrake's queue window.
+    add.mutate(
+      { entries },
+      {
+        onSuccess: () => {
+          onClearSelection();
+          drawer.setOpen(true);
+        }
+      }
+    );
   };
 
   // How many of the selection a profile button would actually queue (not already done or queued).
@@ -52,68 +64,49 @@ export const SelectionBar = ({
 
   return (
     <Flex align="center" justify="between" gap="3" wrap="wrap">
-      <TextField.Root
-        placeholder="Filter by name or folder"
-        value={filter}
-        onChange={(event) => onFilterChange(event.target.value)}
-        style={{ width: 280 }}
-        aria-label="Filter videos"
-      >
-        <TextField.Slot>
-          <Search size={ICON_SIZE} />
-        </TextField.Slot>
-        {filter && (
-          <TextField.Slot>
-            <Button
-              size="1"
-              variant="ghost"
-              color="gray"
-              aria-label="Clear filter"
-              onClick={() => onFilterChange('')}
-            >
-              <X size={14} />
-            </Button>
-          </TextField.Slot>
-        )}
-      </TextField.Root>
+      <FilterField value={filter} onChange={onFilterChange} />
 
-      {selected.length > 0 && (
-        <Flex align="center" gap="3" wrap="wrap">
-          <Text size="2" color="gray">
-            {selected.length} selected
-          </Text>
-          {PROFILE_IDS.map((profile) => {
-            const count = queueable(profile);
-            return (
-              <Button
-                key={profile}
-                size="2"
-                variant="soft"
-                disabled={count === 0}
-                loading={add.isPending && add.variables?.entries[0]?.profile === profile}
-                onClick={() => queueAll(profile)}
-                title={
-                  count === selected.length
-                    ? `Queue all for ${PROFILES[profile].label} (${PROFILES[profile].summary})`
-                    : `Queue ${count} for ${PROFILES[profile].label}; the rest are already done or queued`
-                }
-              >
-                <ArrowRightLeft size={ICON_SIZE} />
-                {PROFILES[profile].label}
-                {count !== selected.length && ` (${count})`}
-              </Button>
-            );
-          })}
-          <Button size="2" variant="ghost" color="gray" onClick={onClearSelection}>
-            Clear
-          </Button>
-          {add.error && (
-            <Text size="1" color="red">
-              {add.error.message}
+      <Flex align="center" gap="3" wrap="wrap">
+        {selected.length > 0 && (
+          <>
+            <Text size="2" color="gray">
+              {selected.length} selected
             </Text>
-          )}
-        </Flex>
-      )}
+            {PROFILE_IDS.map((profile) => {
+              const count = queueable(profile);
+              return (
+                <Button
+                  key={profile}
+                  size="2"
+                  variant="soft"
+                  disabled={count === 0}
+                  loading={add.isPending && add.variables?.entries[0]?.profile === profile}
+                  onClick={() => queueAll(profile)}
+                  title={
+                    count === selected.length
+                      ? `Queue all for ${PROFILES[profile].label} (${PROFILES[profile].summary})`
+                      : `Queue ${count} for ${PROFILES[profile].label}; the rest are already done or queued`
+                  }
+                >
+                  <ArrowRightLeft size={ICON_SIZE} />
+                  {PROFILES[profile].label}
+                  {count !== selected.length && ` (${count})`}
+                </Button>
+              );
+            })}
+            <Button size="2" variant="ghost" color="gray" onClick={onClearSelection}>
+              Clear
+            </Button>
+            {add.error && (
+              <Text size="1" color="red">
+                {add.error.message}
+              </Text>
+            )}
+            <Separator orientation="vertical" size="1" />
+          </>
+        )}
+        <QueueButton />
+      </Flex>
     </Flex>
   );
 };

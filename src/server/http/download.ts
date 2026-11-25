@@ -11,11 +11,11 @@ import { videoStore } from '../videos';
 // The last segment is an output profile, or `original` for the source file itself.
 export const DOWNLOAD_ROUTE = `${DOWNLOAD_PATH}/:videoId/:variant` as const;
 
-const notFound = () => new Response('Not found', { status: 404 });
+export const notFound = () => new Response('Not found', { status: 404 });
 
 // `Content-Disposition` for a download, with an ASCII fallback name for old clients and the real
 // (possibly non-ASCII) name in RFC 5987 form for everything else.
-const attachment = (fileName: string): string => {
+export const attachment = (fileName: string): string => {
   // Accents stripped (é → e) before anything still non-ASCII is replaced.
   const fallback = fileName
     .normalize('NFD')
@@ -48,7 +48,8 @@ const SOURCE_TYPES: Record<string, string> = {
 const sourceType = (relativePath: string): string =>
   SOURCE_TYPES[relativePath.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 
-const sendFile = async (path: string, contentType: string, fileName: string) => {
+// Sends a file as a download, or 404 if it's not there.
+export const sendFile = async (path: string, contentType: string, fileName: string) => {
   const file = Bun.file(path);
   if (!(await file.exists())) {
     return notFound();

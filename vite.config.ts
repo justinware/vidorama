@@ -11,7 +11,9 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/trpc': `http://localhost:${PORT}`,
-        '/download': `http://localhost:${PORT}`
+        '/download': `http://localhost:${PORT}`,
+        // Only the converted files themselves: /files is also the Files page, which Vite serves.
+        '^/files/.+\\.mp4$': `http://localhost:${PORT}`
       }
     }
   };
