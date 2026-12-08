@@ -3,6 +3,14 @@ import type { ReactTable, RowData, TableFeatures } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+// Widths for the columns the tables share (all scale with the text), wide enough for their
+// widest content: a "Movies" badge, "1023 MB", "24 Nov 2026" (padding included).
+export const COLUMN_WIDTH = {
+  library: 'calc(80px * var(--scaling))',
+  size: 'calc(88px * var(--scaling))',
+  date: 'calc(124px * var(--scaling))'
+} as const;
+
 const SortIcon = ({ direction }: { direction: false | 'asc' | 'desc' }) => {
   if (direction === 'asc') {
     return <ArrowUp size={14} aria-hidden />;
@@ -29,6 +37,10 @@ interface DataTableProps<TFeatures extends TableFeatures, TData extends RowData>
   // of their content. Left to itself the browser shares spare width out by content length, so a
   // wide date or progress column could leave the name squeezed into a narrow, many-line stack.
   grow?: string;
+  // Minimum widths (CSS lengths) for columns whose content varies by row, keyed by column id, so they
+  // don't change size as filtering changes the rows: a TV-only list has narrower badges, sizes and
+  // dates than one with Movies in it. Content wider than this still widens the column.
+  widths?: Record<string, string>;
 }
 
 // The app's one table look (the library and the Files page): a Radix surface table with
@@ -36,7 +48,8 @@ interface DataTableProps<TFeatures extends TableFeatures, TData extends RowData>
 export const DataTable = <TFeatures extends TableFeatures, TData extends RowData>({
   table,
   empty,
-  grow
+  grow,
+  widths
 }: DataTableProps<TFeatures, TData>) => {
   const rows = table.getRowModel().rows;
 
@@ -55,7 +68,11 @@ export const DataTable = <TFeatures extends TableFeatures, TData extends RowData
                   onClick={sortable ? column.getToggleSortingHandler() : undefined}
                   style={{
                     ...(sortable && { cursor: 'pointer', userSelect: 'none' }),
-                    ...(header.column.id === grow && { width: '100%' })
+                    // A minimum, not a width: a squeezed table shrinks columns below their width,
+                    // by different amounts for different rows.
+                    ...(header.column.id === grow
+                      ? { width: '100%' }
+                      : { minWidth: widths?.[header.column.id] })
                   }}
                   aria-sort={
                     sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined

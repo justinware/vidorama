@@ -16,7 +16,7 @@ import { PROFILE_IDS, PROFILES } from '../../shared/profiles';
 import { convertedFileUrl } from '../../shared/routes';
 import { useTRPC } from '../trpc';
 import { ActionButton, DownloadLink, ICON_SIZE } from '../ui/actions';
-import { DataTable } from '../ui/DataTable';
+import { COLUMN_WIDTH, DataTable } from '../ui/DataTable';
 import { FilterField, filterWords, matchesWords } from '../ui/FilterField';
 import {
   ALL,
@@ -129,6 +129,8 @@ const columns = helper.columns([
   })
 ]);
 
+const FILES_WIDTHS = { library: COLUMN_WIDTH.library, sizeBytes: COLUMN_WIDTH.size };
+
 // Every converted file, for downloading onto any device from one address. Deliberately plain: the
 // list is fetched each time the page is shown (and on refresh, or on coming back to the tab), with
 // no live stream, and every link is an ordinary readable URL to the file itself. Stays mounted
@@ -225,7 +227,7 @@ export const FilesPage = memo(function FilesPage({ active }: { active: boolean }
         </Flex>
       </Flex>
 
-      <DataTable table={table} grow="name" empty={empty} />
+      <DataTable table={table} grow="name" widths={FILES_WIDTHS} empty={empty} />
     </Flex>
   );
 });

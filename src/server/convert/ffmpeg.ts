@@ -1,7 +1,7 @@
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
 import type { Subprocess } from 'bun';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 
 import type { ProfileId } from '../../shared/profiles';
 import { type EncoderProfile, ENCODER_PROFILES } from './profiles';
@@ -256,6 +256,11 @@ const buildArgs = (
     // No other subtitle or data streams: forced subtitles are already in the picture.
     '-sn',
     '-dn',
+    // The title players show is the file's name (as Radarr/Sonarr named it), not the source's
+    // own title tag, which ffmpeg would otherwise copy over and is often the original release
+    // name (`Film.2012.1080p.BluRay…`).
+    '-metadata',
+    `title=${basename(options.input, extname(options.input))}`,
     // Index at the front, so playback can start before the whole file is read.
     '-movflags',
     '+faststart',

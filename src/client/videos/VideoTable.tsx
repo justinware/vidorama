@@ -24,7 +24,7 @@ import { memo, useMemo, useState } from 'react';
 import { PROFILES, PROFILE_IDS } from '../../shared/profiles';
 import { downloadUrl, ORIGINAL } from '../../shared/routes';
 import type { Video } from '../../shared/video';
-import { DataTable } from '../ui/DataTable';
+import { COLUMN_WIDTH, DataTable } from '../ui/DataTable';
 import { filterWords, matchesWords } from '../ui/FilterField';
 import { ALL, effectiveFilter, libraryOptions, SegmentedFilter } from '../ui/SegmentedFilter';
 import { DeleteVideo } from './DeleteVideo';
@@ -146,6 +146,12 @@ const columns = helper.columns([
   })
 ]);
 
+const LIBRARY_WIDTHS = {
+  library: COLUMN_WIDTH.library,
+  sizeBytes: COLUMN_WIDTH.size,
+  addedAt: COLUMN_WIDTH.date
+};
+
 interface EmptyMessageProps extends Pick<VideosState, 'loading' | 'available'> {
   filtering: boolean;
 }
@@ -244,6 +250,7 @@ export const VideoTable = memo(function VideoTable({
       <DataTable
         table={table}
         grow="name"
+        widths={LIBRARY_WIDTHS}
         empty={
           <EmptyMessage
             loading={loading}
