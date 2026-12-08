@@ -1,5 +1,5 @@
 import { readdir, rm, stat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 
 import { PROFILE_IDS, type ProfileId } from '../../shared/profiles';
 import type { ConvertedFile } from '../../shared/files';
@@ -58,6 +58,27 @@ export const removeLeftoverPartials = async (outputDir: string): Promise<number>
 // dotted). Unfinished ones end in .partial, so never match.
 export const isConvertedFileName = (name: string) =>
   name.toLowerCase().endsWith('.mp4') && !name.startsWith('.');
+
+// The file on disk that a converted file's path names (profile, then the path within its folder,
+// as on the Files page), or null unless it's a finished MP4 inside that profile's folder: never a
+// `.partial` file, the queue file, anything hidden, or anything outside OUTPUT_DIR.
+export const resolveConvertedFile = (
+  outputDir: string,
+  profile: ProfileId,
+  segments: string[]
+): string | null => {
+  if (!isConvertedFileName(segments.at(-1) ?? '')) {
+    return null;
+  }
+  const unsafe = (segment: string) =>
+    segment === '' || segment.startsWith('.') || /[/\\]/.test(segment);
+  if (segments.some(unsafe)) {
+    return null;
+  }
+  const root = resolve(outputDir, profile);
+  const target = resolve(root, ...segments);
+  return target.startsWith(root + sep) ? target : null;
+};
 
 // Every finished converted file, for the Files page. Read from disk each time, so it includes
 // outputs whose source has since been removed from the media folder.

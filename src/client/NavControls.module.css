@@ -1,0 +1,23 @@
+.navControls {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* Desktop: off to the right of the toggle, out of the flow, so the toggle stays centred. */
+.serverButton {
+  position: absolute;
+  left: calc(100% + var(--space-5));
+}
+
+/* Mobile: the shell moves this slot beside its menus, where a plain row fits. Same breakpoint as
+   the shell's nav bar. */
+@media (max-width: 520px) {
+  .navControls {
+    gap: var(--space-4);
+  }
+
+  .serverButton {
+    position: static;
+  }
+}

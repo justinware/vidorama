@@ -1,21 +1,12 @@
-import {
-  Badge,
-  Box,
-  Flex,
-  Heading,
-  IconButton,
-  Progress,
-  ScrollArea,
-  Text,
-  Tooltip
-} from '@radix-ui/themes';
+import { Badge, Box, Flex, Progress, Text, Tooltip } from '@radix-ui/themes';
 import { Check, ListX, Pause, Play, RotateCcw, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useContext, useEffect, useRef } from 'react';
+import { type ReactNode, useContext } from 'react';
 
 import { PROFILES } from '../../shared/profiles';
 import { type QueueEntry, queueKey } from '../../shared/queue';
 import { downloadUrl } from '../../shared/routes';
 import { ActionButton, ConfirmStop, DownloadLink, ICON_SIZE } from '../ui/actions';
+import { Drawer } from '../ui/Drawer';
 import { formatBytes, formatEta, formatSubfolder } from '../videos/format';
 import { ProgressLine } from '../videos/ProgressLine';
 import { ProgressContext } from '../videos/useConversionProgress';
@@ -23,7 +14,7 @@ import style from './QueueDrawer.module.css';
 import { speedFor, summariseQueue } from './summary';
 import { useQueue, useQueueActions, useQueueDrawer } from './useQueue';
 
-const { overlay, drawer, open: openClass, header, controls, body, entry: entryClass } = style;
+const { entry: entryClass } = style;
 
 const EntryState = ({ entry }: { entry: QueueEntry }) => {
   const queue = useQueue();
@@ -137,32 +128,6 @@ export const QueueDrawer = () => {
   const progress = useContext(ProgressContext);
   const { open, setOpen } = useQueueDrawer();
   const { pause, resume, clearFinished } = useQueueActions();
-  const drawerRef = useRef<HTMLElement>(null);
-  // What had focus before opening (normally the Queue button), to hand it back on closing.
-  const returnFocus = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      // Back to where it came from, if focus was still in the drawer.
-      if (drawerRef.current?.contains(document.activeElement)) {
-        returnFocus.current?.focus({ preventScroll: true });
-      }
-      return;
-    }
-    returnFocus.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // The drawer itself rather than its first button, which would pop that button's tooltip.
-    drawerRef.current?.focus({ preventScroll: true });
-
-    // Escape closes it, unless something on top (a tooltip, the stop confirmation) took the key.
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, setOpen]);
 
   const summary = summariseQueue(queue, progress);
   let pauseButton: ReactNode = null;
@@ -187,84 +152,47 @@ export const QueueDrawer = () => {
     );
   }
 
-  // Always mounted, and slid in and out (with the backdrop faded) by CSS transitions alone, like the
-  // shell's SlidingPanel: opening it only flips a class, so the browser animates it on the
-  // compositor with nothing to do first. (A Radix modal Dialog mounted it on open, then locked
-  // page scrolling by restyling the whole document, both tables included, before the slide could
-  // start.) Closed, it's inert: out of the tab order and hidden from screen readers.
-  return (
-    <>
-      <div
-        className={open ? `${overlay} ${openClass}` : overlay}
-        onClick={() => setOpen(false)}
-        aria-hidden
-      />
-      <aside
-        ref={drawerRef}
-        className={open ? `${drawer} ${openClass}` : drawer}
-        role="dialog"
-        aria-labelledby="queue-drawer-title"
-        tabIndex={-1}
-        inert={!open}
-      >
-        {/* Same header as the shell's settings panel, so every sub-screen reads alike. */}
-        <div className={header}>
-          <Heading as="h2" size="6" id="queue-drawer-title">
-            Queue
-          </Heading>
-          <IconButton
-            size="1"
-            variant="ghost"
-            radius="full"
-            aria-label="Close"
-            onClick={() => setOpen(false)}
-          >
-            <X size={ICON_SIZE} />
-          </IconButton>
-        </div>
-
-        {queue.entries.length > 0 && (
-          <Flex direction="column" gap="3" className={controls}>
-            <Flex align="center" justify="between" gap="3">
-              <Text size="2" color="gray" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {summary.text}
-              </Text>
-              <Flex align="center" gap="4" flexShrink="0">
-                {pauseButton}
-                {summary.finished > 0 && (
-                  <ActionButton
-                    label="Clear finished"
-                    icon={<ListX size={ICON_SIZE} />}
-                    color="gray"
-                    onClick={() => clearFinished.mutate()}
-                  />
-                )}
-              </Flex>
-            </Flex>
-            <Progress
-              value={summary.percent}
-              size="2"
-              color={queue.paused ? 'gray' : undefined}
-              aria-label={summary.text}
+  const controls = queue.entries.length > 0 && (
+    <Flex direction="column" gap="3">
+      <Flex align="center" justify="between" gap="3">
+        <Text size="2" color="gray" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {summary.text}
+        </Text>
+        <Flex align="center" gap="4" flexShrink="0">
+          {pauseButton}
+          {summary.finished > 0 && (
+            <ActionButton
+              label="Clear finished"
+              icon={<ListX size={ICON_SIZE} />}
+              color="gray"
+              onClick={() => clearFinished.mutate()}
             />
-          </Flex>
-        )}
+          )}
+        </Flex>
+      </Flex>
+      <Progress
+        value={summary.percent}
+        size="2"
+        color={queue.paused ? 'gray' : undefined}
+        aria-label={summary.text}
+      />
+    </Flex>
+  );
 
-        <ScrollArea type="auto" scrollbars="vertical" className={body}>
-          <Box px="4" pb="4">
-            {queue.entries.length === 0 ? (
-              <Text as="p" size="2" color="gray" mt="2">
-                Nothing queued. Tick videos in the table and choose a profile, or use a row's
-                convert button.
-              </Text>
-            ) : (
-              queue.entries.map((entry) => (
-                <EntryRow key={queueKey(entry.videoId, entry.profile)} entry={entry} />
-              ))
-            )}
-          </Box>
-        </ScrollArea>
-      </aside>
-    </>
+  return (
+    <Drawer open={open} onOpenChange={setOpen} title="Queue" controls={controls}>
+      <Box px="4" pb="4">
+        {queue.entries.length === 0 ? (
+          <Text as="p" size="2" color="gray" mt="2">
+            Nothing queued. Tick videos in the table and choose a profile, or use a row's convert
+            button.
+          </Text>
+        ) : (
+          queue.entries.map((entry) => (
+            <EntryRow key={queueKey(entry.videoId, entry.profile)} entry={entry} />
+          ))
+        )}
+      </Box>
+    </Drawer>
   );
 };

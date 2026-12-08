@@ -1,12 +1,16 @@
 # Vidorama: one container running the Bun server, which hosts the built client, the tRPC API and
 # downloads, and runs ffmpeg for conversions.
 #
-# Run it as the user that owns the media (no root needed), with the media folder mounted read-only
-# and a writable output folder, e.g.:
+# Run it as the user that owns the media (no root needed), with the media and output folders both
+# writable, e.g.:
 #
 #   docker run --init --user 1000:1000 -p 8085:3001 \
-#     -v /path/to/media:/data/media:ro -v /path/to/converted:/data/converted \
+#     -v /path/to/media:/data/media -v /path/to/converted:/data/converted \
 #     ghcr.io/justinware/vidorama:latest
+#
+# Deleting a source file from the library needs the media folder writable. Mount it with :ro if
+# you'd rather Vidorama never touched it: everything else still works, and that delete just says
+# it isn't allowed.
 #
 # For Intel GPU encoding add: --device /dev/dri --group-add <gid of /dev/dri/renderD128> \
 #   -e VIDEO_ENCODER=vaapi

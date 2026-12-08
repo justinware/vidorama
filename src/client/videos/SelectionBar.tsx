@@ -1,5 +1,6 @@
 import { Button, Flex, Separator, Text } from '@radix-ui/themes';
 import { ArrowRightLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import { PROFILES, PROFILE_IDS, type ProfileId } from '../../shared/profiles';
 import type { Video } from '../../shared/video';
@@ -11,6 +12,8 @@ import { FilterField } from '../ui/FilterField';
 interface SelectionBarProps {
   filter: string;
   onFilterChange: (filter: string) => void;
+  // More ways to narrow the table, beside the text filter (e.g. by library).
+  filters?: ReactNode;
   selected: Video[];
   onClearSelection: () => void;
 }
@@ -26,11 +29,13 @@ const canQueue = (video: Video, profile: ProfileId) => {
   return status === undefined || status === 'failed';
 };
 
-// Above the table: a filter to narrow it down (e.g. to one season); once rows are ticked, a way
-// to queue them all for a profile in one go; and the button that opens the queue.
+// Above the table: filters to narrow it down (by library, or by text to e.g. one season); once
+// rows are ticked, a way to queue them all for a profile in one go; and the button that opens the
+// queue.
 export const SelectionBar = ({
   filter,
   onFilterChange,
+  filters,
   selected,
   onClearSelection
 }: SelectionBarProps) => {
@@ -64,7 +69,10 @@ export const SelectionBar = ({
 
   return (
     <Flex align="center" justify="between" gap="3" wrap="wrap">
-      <FilterField value={filter} onChange={onFilterChange} />
+      <Flex align="center" gap="3" wrap="wrap">
+        <FilterField value={filter} onChange={onFilterChange} />
+        {filters}
+      </Flex>
 
       <Flex align="center" gap="3" wrap="wrap">
         {selected.length > 0 && (

@@ -2,11 +2,13 @@ import { Shell, SingleColumn } from '@ware-square/shell';
 import { useMemo, useState } from 'react';
 
 import packageJson from '../../package.json';
+import { TextScaleSetting } from './TextScaleSetting';
 import { FilesPage } from './files/FilesPage';
 import { useLive } from './live';
 import { usePage } from './page';
-import { PageToggle } from './PageToggle';
+import { NavControls } from './NavControls';
 import { QueueDrawer } from './queue/QueueDrawer';
+import { ServerDrawer } from './server/ServerDrawer';
 import { EMPTY_QUEUE, QueueContext, QueueDrawerContext } from './queue/useQueue';
 import { ViewSlider } from './ui/ViewSlider';
 import { ProgressContext, useProgressMap } from './videos/useConversionProgress';
@@ -27,6 +29,7 @@ export const App = () => {
   const queue = live.queue ?? EMPTY_QUEUE;
   const [queueOpen, setQueueOpen] = useState(false);
   const drawer = useMemo(() => ({ open: queueOpen, setOpen: setQueueOpen }), [queueOpen]);
+  const [serverOpen, setServerOpen] = useState(false);
 
   return (
     <ProgressContext value={progress}>
@@ -41,9 +44,18 @@ export const App = () => {
             // Footer pinned to the bottom, content scrolling between it and the nav bar (as in
             // Binorama), which is what lets the pages slide without changing height.
             fixedHeight
-            // Only the toggle up here, so nothing beside it appears or disappears between pages
-            // and shifts it.
-            navBarControls={<PageToggle page={page} onChange={setPage} />}
+            // Per browser, e.g. smaller on a laptop running its desktop at 200%.
+            appSettings={<TextScaleSetting />}
+            // Only the toggle and the (always present) server button up here, so nothing beside
+            // the toggle appears or disappears between pages and shifts it.
+            navBarControls={
+              <NavControls
+                page={page}
+                onPageChange={setPage}
+                serverOpen={serverOpen}
+                onServerOpenChange={setServerOpen}
+              />
+            }
           >
             <SingleColumn>
               {/* Slides in step with the toggle. Both pages stay mounted. */}
@@ -53,8 +65,9 @@ export const App = () => {
               </ViewSlider>
             </SingleColumn>
             {/* Outside the slider (a fixed drawer inside a moving track would move with it), but
-                inside the shell, so it picks up the Radix theme (light/dark, accent). */}
+                inside the shell, so they pick up the Radix theme (light/dark, accent). */}
             <QueueDrawer />
+            <ServerDrawer open={serverOpen} onOpenChange={setServerOpen} />
           </Shell>
         </QueueDrawerContext>
       </QueueContext>

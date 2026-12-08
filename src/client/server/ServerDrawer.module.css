@@ -1,0 +1,59 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.heading {
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--gray-a4);
+  color: var(--gray-12);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Label | value | variable. The label column is the same width in every section (room for the
+   longest, "Requested encoder"), so values line up all the way down; the variable column is
+   right-aligned, so its width varying between sections doesn't show. */
+.grid {
+  display: grid;
+  grid-template-columns: calc(160px * var(--scaling)) minmax(0, 1fr) max-content;
+  align-items: baseline;
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+.env {
+  align-self: center;
+}
+
+.warning {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: calc(var(--space-1) * -1);
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+}
+
+/* Too narrow for three columns (the drawer fills a phone's width): the variable goes under the
+   value, as it was. */
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: calc(130px * var(--scaling)) minmax(0, 1fr);
+  }
+
+  .env {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-top: calc(var(--space-1) * -1);
+  }
+}

@@ -26,6 +26,7 @@ import { downloadUrl, ORIGINAL } from '../../shared/routes';
 import type { Video } from '../../shared/video';
 import { DataTable } from '../ui/DataTable';
 import { filterWords, matchesWords } from '../ui/FilterField';
+import { ALL, effectiveFilter, libraryOptions, SegmentedFilter } from '../ui/SegmentedFilter';
 import { DeleteVideo } from './DeleteVideo';
 import { OutputCell } from './OutputCell';
 import { SelectionBar } from './SelectionBar';
@@ -174,13 +175,18 @@ export const VideoTable = memo(function VideoTable({
   available
 }: VideosState) {
   const [filter, setFilter] = useState('');
+  const [librarySelected, setLibrary] = useState(ALL);
+  const libraries = useMemo(() => libraryOptions(videos.map((video) => video.library)), [videos]);
+  const library = effectiveFilter(librarySelected, libraries);
   const words = useMemo(() => filterWords(filter), [filter]);
   const shown = useMemo(
     () =>
-      words.length === 0
-        ? videos
-        : videos.filter((video) => matchesWords(video.relativePath, words)),
-    [videos, words]
+      videos.filter(
+        (video) =>
+          (library === ALL || video.library === library) &&
+          (words.length === 0 || matchesWords(video.relativePath, words))
+      ),
+    [videos, library, words]
   );
 
   const table = useTable({
@@ -220,6 +226,14 @@ export const VideoTable = memo(function VideoTable({
       <SelectionBar
         filter={filter}
         onFilterChange={setFilter}
+        filters={
+          <SegmentedFilter
+            label="Library"
+            options={libraries}
+            value={library}
+            onChange={setLibrary}
+          />
+        }
         selected={selected}
         onClearSelection={() => table.resetRowSelection()}
       />
@@ -230,7 +244,7 @@ export const VideoTable = memo(function VideoTable({
           <EmptyMessage
             loading={loading}
             available={available}
-            filtering={words.length > 0 && videos.length > 0}
+            filtering={(words.length > 0 || library !== ALL) && videos.length > 0}
           />
         }
       />

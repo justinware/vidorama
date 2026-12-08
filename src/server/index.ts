@@ -6,6 +6,7 @@ import { DOWNLOAD_ROUTE, handleDownload } from './http/download';
 import { createFilesHandler, FILES_ROUTE } from './http/files';
 import { createStaticHandler, hasBuiltClient } from './http/static';
 import { appRouter } from './router';
+import { setRuntimeState } from './system';
 import { conversionQueue, mediaWatcher } from './videos';
 
 const TRPC_ENDPOINT = '/trpc';
@@ -64,15 +65,18 @@ if (!ffmpeg.version) {
 }
 
 let encoder: VideoEncoder = { kind: 'x264', preset: config.x264Preset };
-if (config.videoEncoder === 'vaapi' && ffmpeg.version) {
-  const problem = await checkVaapi(config.vaapiDevice);
-  if (problem) {
-    console.warn(`VA-API hardware encoding unavailable (${problem}); using x264`);
+let vaapiProblem: string | null = null;
+if (config.videoEncoder === 'vaapi') {
+  vaapiProblem = ffmpeg.version ? await checkVaapi(config.vaapiDevice) : 'ffmpeg not found';
+  if (vaapiProblem) {
+    console.warn(`VA-API hardware encoding unavailable (${vaapiProblem}); using x264`);
   } else {
     encoder = { kind: 'vaapi', device: config.vaapiDevice };
   }
 }
 console.log(`Video encoder: ${describeEncoder(encoder)}`);
+// For the About dialog.
+setRuntimeState({ ffmpeg, encoder, vaapiProblem });
 
 await conversionQueue.start(ffmpeg, encoder);
 await mediaWatcher.start();

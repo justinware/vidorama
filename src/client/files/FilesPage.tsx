@@ -12,13 +12,21 @@ import { RotateCw, TriangleAlert } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 
 import type { ConvertedFile } from '../../shared/files';
-import { PROFILES } from '../../shared/profiles';
+import { PROFILE_IDS, PROFILES } from '../../shared/profiles';
 import { convertedFileUrl } from '../../shared/routes';
 import { useTRPC } from '../trpc';
 import { ActionButton, DownloadLink, ICON_SIZE } from '../ui/actions';
 import { DataTable } from '../ui/DataTable';
 import { FilterField, filterWords, matchesWords } from '../ui/FilterField';
+import {
+  ALL,
+  effectiveFilter,
+  type FilterOption,
+  libraryOptions,
+  SegmentedFilter
+} from '../ui/SegmentedFilter';
 import { formatBytes, formatDateTime, formatLibrary, formatSubfolder } from '../videos/format';
+import { DeleteConvertedFile } from './DeleteConvertedFile';
 
 const features = tableFeatures({
   rowSortingFeature,
@@ -29,6 +37,17 @@ const features = tableFeatures({
 const helper = createColumnHelper<typeof features, ConvertedFile>();
 
 const NO_FILES: ConvertedFile[] = [];
+
+const PROFILE_OPTIONS: FilterOption[] = PROFILE_IDS.map((id) => ({
+  value: id,
+  label: PROFILES[id].label
+}));
+
+// The library (top-level folder: movies, tv, …) a converted file came from; empty if none.
+const libraryOf = (file: ConvertedFile) => {
+  const slash = file.relativePath.indexOf('/');
+  return slash === -1 ? '' : file.relativePath.slice(0, slash);
+};
 
 const columns = helper.columns([
   helper.accessor('name', {
@@ -59,15 +78,17 @@ const columns = helper.columns([
       );
     }
   }),
-  helper.accessor((file) => file.relativePath.split('/')[0] ?? '', {
+  helper.accessor(libraryOf, {
     id: 'library',
     header: 'Library',
     sortFn: 'alphanumeric',
-    cell: (info) => (
-      <Badge color="gray" variant="soft">
-        {formatLibrary(info.getValue())}
-      </Badge>
-    )
+    // Blank for a file straight in the profile's folder, as on the library table.
+    cell: (info) =>
+      info.getValue() ? (
+        <Badge color="gray" variant="soft">
+          {formatLibrary(info.getValue())}
+        </Badge>
+      ) : null
   }),
   helper.accessor('profile', {
     header: 'Profile',
@@ -91,15 +112,18 @@ const columns = helper.columns([
     )
   }),
   helper.display({
-    id: 'download',
+    id: 'actions',
     header: () => null,
     cell: (info) => {
       const file = info.row.original;
       return (
-        <DownloadLink
-          href={convertedFileUrl(file.profile, file.relativePath)}
-          label={`Download (${formatBytes(file.sizeBytes)})`}
-        />
+        <Flex align="center" gap="4">
+          <DownloadLink
+            href={convertedFileUrl(file.profile, file.relativePath)}
+            label={`Download (${formatBytes(file.sizeBytes)})`}
+          />
+          <DeleteConvertedFile file={file} />
+        </Flex>
       );
     }
   })
@@ -117,11 +141,21 @@ export const FilesPage = memo(function FilesPage({ active }: { active: boolean }
   );
   const files = data ?? NO_FILES;
   const [filter, setFilter] = useState('');
+  const [librarySelected, setLibrary] = useState(ALL);
+  const [profileSelected, setProfile] = useState(ALL);
+  const libraries = useMemo(() => libraryOptions(files.map(libraryOf)), [files]);
+  const library = effectiveFilter(librarySelected, libraries);
+  const profile = effectiveFilter(profileSelected, PROFILE_OPTIONS);
   const words = useMemo(() => filterWords(filter), [filter]);
   const shown = useMemo(
     () =>
-      words.length === 0 ? files : files.filter((file) => matchesWords(file.relativePath, words)),
-    [files, words]
+      files.filter(
+        (file) =>
+          (library === ALL || libraryOf(file) === library) &&
+          (profile === ALL || file.profile === profile) &&
+          (words.length === 0 || matchesWords(file.relativePath, words))
+      ),
+    [files, library, profile, words]
   );
 
   const table = useTable({
@@ -160,7 +194,21 @@ export const FilesPage = memo(function FilesPage({ active }: { active: boolean }
       )}
 
       <Flex align="center" justify="between" gap="3" wrap="wrap">
-        <FilterField value={filter} onChange={setFilter} />
+        <Flex align="center" gap="3" wrap="wrap">
+          <FilterField value={filter} onChange={setFilter} />
+          <SegmentedFilter
+            label="Library"
+            options={libraries}
+            value={library}
+            onChange={setLibrary}
+          />
+          <SegmentedFilter
+            label="Profile"
+            options={PROFILE_OPTIONS}
+            value={profile}
+            onChange={setProfile}
+          />
+        </Flex>
         <Flex align="center" gap="3">
           {!isPending && (
             <Text size="2" color="gray">

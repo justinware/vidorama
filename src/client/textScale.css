@@ -1,0 +1,25 @@
+/* Text scale (see textScale.ts). Radix Themes sets `--scaling` on every `.radix-themes` root (the
+   shell's, and those of portals such as dialogs and tooltips) with a `:where()` rule, so this
+   slightly more specific one wins without !important. */
+:root .radix-themes {
+  --scaling: var(--app-scaling, 1);
+}
+
+/* Vidorama's own lucide icons are drawn at fixed pixel sizes; scale them with everything else.
+   (The shell's icons already do, via SizedIcon's inline sizes, which take precedence.) */
+.radix-themes svg.lucide {
+  &[width='12'] {
+    width: calc(12px * var(--scaling));
+    height: calc(12px * var(--scaling));
+  }
+
+  &[width='14'] {
+    width: calc(14px * var(--scaling));
+    height: calc(14px * var(--scaling));
+  }
+
+  &[width='16'] {
+    width: calc(16px * var(--scaling));
+    height: calc(16px * var(--scaling));
+  }
+}
