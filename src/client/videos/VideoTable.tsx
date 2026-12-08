@@ -30,7 +30,7 @@ import { ALL, effectiveFilter, libraryOptions, SegmentedFilter } from '../ui/Seg
 import { DeleteVideo } from './DeleteVideo';
 import { OutputCell } from './OutputCell';
 import { SelectionBar } from './SelectionBar';
-import { formatBytes, formatDateTime, formatLibrary, formatSubfolder } from './format';
+import { formatBytes, formatDate, formatDateTime, formatLibrary, formatSubfolder } from './format';
 import type { VideosState } from './useVideos';
 
 // Features and columns live at module scope so they stay referentially stable across renders.
@@ -85,13 +85,13 @@ const columns = helper.columns([
               color="gray"
               highContrast
               underline="hover"
-              style={{ wordBreak: 'break-all' }}
+              style={{ overflowWrap: 'anywhere' }}
             >
               {info.getValue()}
             </Link>
           </Tooltip>
           {subfolder && (
-            <Text size="1" color="gray" style={{ wordBreak: 'break-all' }}>
+            <Text size="1" color="gray" style={{ overflowWrap: 'anywhere' }}>
               {subfolder}
             </Text>
           )}
@@ -115,10 +115,13 @@ const columns = helper.columns([
   }),
   helper.accessor('addedAt', {
     header: 'Added',
+    // The day alone, leaving the room to the name; the time is in the tooltip.
     cell: (info) => (
-      <Text color="gray" style={{ whiteSpace: 'nowrap' }}>
-        {formatDateTime(info.getValue())}
-      </Text>
+      <Tooltip content={formatDateTime(info.getValue())}>
+        <Text color="gray" style={{ whiteSpace: 'nowrap' }}>
+          {formatDate(info.getValue())}
+        </Text>
+      </Tooltip>
     )
   }),
   // One column per output profile, each with its own Convert / progress / Ready state.
@@ -240,6 +243,7 @@ export const VideoTable = memo(function VideoTable({
 
       <DataTable
         table={table}
+        grow="name"
         empty={
           <EmptyMessage
             loading={loading}

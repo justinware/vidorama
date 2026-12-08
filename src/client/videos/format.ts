@@ -18,6 +18,12 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
 
 export const formatDateTime = (epochMillis: number): string => dateTimeFormat.format(epochMillis);
 
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+// Just the day (`8 Dec 2026`), where a column is short of room; pair it with formatDateTime in a
+// tooltip.
+export const formatDate = (epochMillis: number): string => dateFormat.format(epochMillis);
+
 // Folder names as labels: `movies` → `Movies`, `tv` → `TV`.
 export const formatLibrary = (library: string): string => {
   if (library.length <= 2) {

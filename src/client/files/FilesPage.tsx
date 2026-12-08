@@ -65,12 +65,12 @@ const columns = helper.columns([
             color="gray"
             highContrast
             underline="hover"
-            style={{ wordBreak: 'break-all' }}
+            style={{ overflowWrap: 'anywhere' }}
           >
             {info.getValue()}
           </Link>
           {subfolder && (
-            <Text size="1" color="gray" style={{ wordBreak: 'break-all' }}>
+            <Text size="1" color="gray" style={{ overflowWrap: 'anywhere' }}>
               {subfolder}
             </Text>
           )}
@@ -225,7 +225,7 @@ export const FilesPage = memo(function FilesPage({ active }: { active: boolean }
         </Flex>
       </Flex>
 
-      <DataTable table={table} empty={empty} />
+      <DataTable table={table} grow="name" empty={empty} />
     </Flex>
   );
 });

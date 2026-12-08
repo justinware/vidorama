@@ -25,13 +25,18 @@ interface DataTableProps<TFeatures extends TableFeatures, TData extends RowData>
   table: ReactTable<TFeatures, TData, unknown>;
   // Shown across the whole table when there are no rows.
   empty: ReactNode;
+  // The column (normally the name) that takes all the spare width, the rest keeping to the width
+  // of their content. Left to itself the browser shares spare width out by content length, so a
+  // wide date or progress column could leave the name squeezed into a narrow, many-line stack.
+  grow?: string;
 }
 
 // The app's one table look (the library and the Files page): a Radix surface table with
 // click-to-sort headers, rendered from a TanStack table that includes rowSortingFeature.
 export const DataTable = <TFeatures extends TableFeatures, TData extends RowData>({
   table,
-  empty
+  empty,
+  grow
 }: DataTableProps<TFeatures, TData>) => {
   const rows = table.getRowModel().rows;
 
@@ -48,7 +53,10 @@ export const DataTable = <TFeatures extends TableFeatures, TData extends RowData
                 <Table.ColumnHeaderCell
                   key={header.id}
                   onClick={sortable ? column.getToggleSortingHandler() : undefined}
-                  style={sortable ? { cursor: 'pointer', userSelect: 'none' } : undefined}
+                  style={{
+                    ...(sortable && { cursor: 'pointer', userSelect: 'none' }),
+                    ...(header.column.id === grow && { width: '100%' })
+                  }}
                   aria-sort={
                     sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
                   }

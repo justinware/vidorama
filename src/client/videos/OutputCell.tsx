@@ -16,8 +16,12 @@ interface OutputCellProps {
 }
 
 // Fixed width, and a minimum height matching the icon buttons, so every state sits centred at the
-// same size and a row doesn't jump around as it moves between them.
-const CELL_STYLE = { width: 200, minHeight: 'var(--space-6)' } as const;
+// same size and a row doesn't jump around as it moves between them. Just room for "Ready 1.9 GB"
+// and its download link, the widest state, so the name column keeps the rest. Scales with the text.
+const CELL_STYLE = {
+  width: 'calc(160px * var(--scaling))',
+  minHeight: 'var(--space-6)'
+} as const;
 
 // One video's state for one output profile, with the action that moves it on: queue it, take it
 // off the queue, stop it, download it, or retry it. Everything after the click arrives through the
